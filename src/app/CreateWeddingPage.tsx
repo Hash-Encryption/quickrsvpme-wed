@@ -28,8 +28,8 @@ export function CreateWeddingPage() {
   const nameError = touched.name && !name.trim() ? t('weddingNameRequired') : '';
   const dateError = touched.date && !date.trim() ? t('weddingDateRequired') : '';
 
-  const derivedHijri = date.trim() ? deriveHijriDateFromGregorian(date.trim(), 'ar') : '';
-  const derivedDay = date.trim() ? deriveDayOfWeekFromGregorian(date.trim(), 'ar') : '';
+  const derivedHijri = date.trim() ? deriveHijriDateFromGregorian(date.trim(), locale) : '';
+  const derivedDay = date.trim() ? deriveDayOfWeekFromGregorian(date.trim(), locale) : '';
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
@@ -63,7 +63,7 @@ export function CreateWeddingPage() {
         productId: 'wedding',
         title: name.trim(),
         startsAt,
-        invitationLocale: 'ar',
+        invitationLocale: locale,
       });
       await saveWeddingConfig(newEvent.id, configuration, 0, null);
       await auth.refresh();

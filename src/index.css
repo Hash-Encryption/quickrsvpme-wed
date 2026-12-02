@@ -245,3 +245,15 @@
 @media (prefers-reduced-motion: reduce) {
   .party-invitation *, .party-studio-layout * { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; }
 }
+
+html, body {
+  overflow-x: clip;
+}
+
+@media (max-width: 767px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="color"]),
+  textarea,
+  select {
+    font-size: max(16px, 1rem);
+  }
+}

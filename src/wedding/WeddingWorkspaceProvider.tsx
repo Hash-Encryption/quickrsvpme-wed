@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { defaultWeddingEvent, mergeWeddingEvent, type WeddingEventData } from "./model.ts";
+import { stripBase64BackgroundFromConfig } from "./upload.ts";
 import { useAuth } from "../auth/AuthProvider.tsx";
 import { createDesignDraft, deleteDesignDraft, listDesignDrafts, listEventConfigs, publishArtwork, saveWeddingConfig, updateDesignDraft, uploadDraftArtwork, type DesignDraft } from "../backend/phase2.ts";
 import { updateEvent } from "../backend/events.ts";
@@ -100,6 +101,9 @@ export function WeddingWorkspaceProvider({
     return storageRef.current.commit(change);
   }));
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const remoteTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const remoteInFlightRef = useRef(false);
+  const remoteQueuedProjectRef = useRef<WeddingProject | null>(null);
   const editVersionRef = useRef(0);
   const backendVersionsRef = useRef(new Map<string, number>());
   const backendTemplatesRef = useRef(new Map<string, string | null>());
@@ -162,6 +166,7 @@ export function WeddingWorkspaceProvider({
     return () => {
       live = false;
       if (timerRef.current) clearTimeout(timerRef.current);
+      if (remoteTimerRef.current) clearTimeout(remoteTimerRef.current);
     };
   }, [setWorkspace]);
 
@@ -260,22 +265,57 @@ export function WeddingWorkspaceProvider({
     const configurationSignature = JSON.stringify(project.event);
     if (backendConfigurationSignaturesRef.current.get(project.id) !== configurationSignature) {
       let artworkId = backendArtworkRef.current.get(project.id) ?? null;
+      let uploadedPublicUrl: string | undefined;
       if (configuration.visual.source === "uploaded-background" && configuration.visual.uploadedBackground.dataUrl.startsWith("data:")) {
         const dataUrl = configuration.visual.uploadedBackground.dataUrl;
         const artwork = uploadedArtworkRef.current.get(dataUrl) ?? await publishArtwork(project.id, dataUrl, configuration.visual.uploadedBackground.mimeType);
         artworkId = artwork.id;
+        uploadedPublicUrl = artwork.publicUrl;
         uploadedArtworkRef.current.set(dataUrl, artwork);
         configuration.visual.uploadedBackground.dataUrl = artwork.publicUrl;
+        const current = workspaceRef.current;
+        if (current) {
+          setWorkspace({
+            ...current,
+            projects: current.projects.map((item) =>
+              item.id === project.id && item.event.visual.source === "uploaded-background"
+                ? {
+                    ...item,
+                    event: {
+                      ...item.event,
+                      visual: {
+                        ...item.event.visual,
+                        uploadedBackground: {
+                          ...item.event.visual.uploadedBackground,
+                          dataUrl: artwork.publicUrl,
+                        },
+                      },
+                    },
+                  }
+                : item,
+            ),
+          });
+        }
       }
+      const remoteConfiguration = stripBase64BackgroundFromConfig(configuration, uploadedPublicUrl);
       const existingTemplateId = backendTemplateKeysRef.current.get(project.id) === project.event.templateId ? backendTemplatesRef.current.get(project.id) : null;
-      const saved = await saveWeddingConfig(project.id, configuration, backendVersionsRef.current.get(project.id) ?? 0, artworkId, existingTemplateId);
+      const saved = await saveWeddingConfig(project.id, remoteConfiguration, backendVersionsRef.current.get(project.id) ?? 0, artworkId, existingTemplateId);
       backendVersionsRef.current.set(project.id, saved.version);
       backendTemplatesRef.current.set(project.id, saved.template_version_id);
       backendTemplateKeysRef.current.set(project.id, project.event.templateId);
       backendArtworkRef.current.set(project.id, saved.artwork_asset_id ?? artworkId);
-      backendConfigurationSignaturesRef.current.set(project.id, configurationSignature);
+      backendConfigurationSignaturesRef.current.set(project.id, JSON.stringify(remoteConfiguration));
     }
-    const eventMetadata = { title: project.name, invitation_locale: project.event.invitationLocale, venue_name: project.event.venue || null, city: project.event.city || null };
+    const startsAt = project.event.gregorianDate && /^\d{4}-\d{2}-\d{2}$/.test(project.event.gregorianDate.trim())
+      ? `${project.event.gregorianDate.trim()}T20:00:00.000Z`
+      : null;
+    const eventMetadata = {
+      title: project.name,
+      invitation_locale: project.event.invitationLocale,
+      venue_name: project.event.venue || null,
+      city: project.event.city || null,
+      ...(startsAt ? { starts_at: startsAt } : {}),
+    };
     const eventMetadataSignature = JSON.stringify(eventMetadata);
     if (backendEventMetadataSignaturesRef.current.get(project.id) !== eventMetadataSignature) {
       await updateEvent(project.id, eventMetadata);
@@ -289,14 +329,34 @@ export function WeddingWorkspaceProvider({
     return current.projects.find((project) => project.id === current.activeProjectId) ?? current.projects[0];
   }, []);
 
+  const flushRemoteProject = useCallback(async (project: WeddingProject) => {
+    if (remoteInFlightRef.current) {
+      remoteQueuedProjectRef.current = project;
+      return;
+    }
+    remoteInFlightRef.current = true;
+    try {
+      await saveBackendProject(project);
+    } finally {
+      remoteInFlightRef.current = false;
+      const queued = remoteQueuedProjectRef.current;
+      remoteQueuedProjectRef.current = null;
+      if (queued) {
+        await flushRemoteProject(queued);
+      }
+    }
+  }, [saveBackendProject]);
+
   const saveNow = useCallback(async () => {
     if (timerRef.current) clearTimeout(timerRef.current);
+    if (remoteTimerRef.current) clearTimeout(remoteTimerRef.current);
     timerRef.current = null;
+    remoteTimerRef.current = null;
     const version = editVersionRef.current;
     const project = activeProject();
     const localSave = auth.session && (backendDraftsRef.current.has(project.id) || auth.events.some((event) => event.id === project.id)) ? Promise.resolve() : enqueue({ projects: [project] }, version);
-    await Promise.all([localSave, saveBackendProject(project)]);
-  }, [activeProject, auth.events, auth.session, enqueue, saveBackendProject]);
+    await Promise.all([localSave, flushRemoteProject(project)]);
+  }, [activeProject, auth.events, auth.session, enqueue, flushRemoteProject]);
 
   const updateActiveEvent = useCallback((event: WeddingEventData) => {
     const current = workspaceRef.current;
@@ -312,13 +372,30 @@ export function WeddingWorkspaceProvider({
     if (timerRef.current) clearTimeout(timerRef.current);
     timerRef.current = setTimeout(() => {
       timerRef.current = null;
-      const localSave = auth.session && (backendDraftsRef.current.has(updated.id) || auth.events.some((item) => item.id === updated.id)) ? Promise.resolve() : enqueue({ projects: [updated] }, version);
-      void Promise.all([localSave, saveBackendProject(updated)]).catch((error) => {
-        setSaveStatus("error");
-        setStorageError(errorMessage(error));
-      });
-    }, 2000);
-  }, [activeProject, auth.events, auth.session, enqueue, saveBackendProject, setWorkspace]);
+      const isRemoteBacked = Boolean(auth.session && (backendDraftsRef.current.has(updated.id) || auth.events.some((item) => item.id === updated.id)));
+      if (!isRemoteBacked) {
+        void enqueue({ projects: [updated] }, version).catch((error) => {
+          setSaveStatus("error");
+          setStorageError(errorMessage(error));
+        });
+      }
+    }, 450);
+
+    if (auth.session && (backendDraftsRef.current.has(updated.id) || auth.events.some((item) => item.id === updated.id))) {
+      if (remoteTimerRef.current) clearTimeout(remoteTimerRef.current);
+      remoteTimerRef.current = setTimeout(() => {
+        remoteTimerRef.current = null;
+        void flushRemoteProject(updated)
+          .then(() => {
+            if (version === editVersionRef.current) setSaveStatus("saved");
+          })
+          .catch((error) => {
+            setSaveStatus("error");
+            setStorageError(errorMessage(error));
+          });
+      }, 1500);
+    }
+  }, [activeProject, auth.events, auth.session, enqueue, flushRemoteProject, setWorkspace]);
 
   const createProject = useCallback(async (name: string) => {
     await saveNow();

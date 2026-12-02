@@ -164,6 +164,33 @@ export function guestsCsv(guests: OperationalGuest[]): string {
   ].map((row) => row.map(csvCell).join(',')).join('\n');
 }
 
+export interface StableShareTokenGuest {
+  id: string;
+  token?: string;
+  personal_invitations?: Array<{ share_token?: string | null; revoked_at: string | null }>;
+}
+
+/**
+ * Resolves a guest's existing share token without rotating it.
+ * Only calls `rotateFn` once if the guest has no cached or persisted share_token yet.
+ */
+export async function resolveStableGuestToken(
+  guest: StableShareTokenGuest,
+  cachedTokens: Record<string, string>,
+  rotateFn: (guestId: string) => Promise<string>,
+): Promise<{ token: string; rotated: boolean }> {
+  const existing =
+    cachedTokens[guest.id] ||
+    guest.token ||
+    guest.personal_invitations?.find((inv) => !inv.revoked_at && inv.share_token)?.share_token ||
+    '';
+  if (existing) {
+    return { token: existing, rotated: false };
+  }
+  const token = await rotateFn(guest.id);
+  return { token, rotated: true };
+}
+
 export const PRODUCTION_ORIGIN = 'https://quickrsvp.me';
 
 export function sanitizeInvitationToken(token: string): string {

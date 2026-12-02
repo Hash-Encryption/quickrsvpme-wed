@@ -5,7 +5,7 @@ import { AppLanguageControl, useAppLocale } from '@/i18n/app-locale';
 import { useAuth } from '@/auth/AuthProvider';
 
 export function ChoosePlannerPage() {
-  const { t, dir } = useAppLocale();
+  const { t, dir, locale } = useAppLocale();
   const auth = useAuth();
 
   return (
@@ -45,6 +45,16 @@ export function ChoosePlannerPage() {
           <p className="qr-secondary mt-3 text-sm sm:text-base max-w-md mx-auto">
             {t('choosePlannerSubtitle')}
           </p>
+          <div className="mt-5">
+            <Link
+              href="/create"
+              data-testid="link-quick-create"
+              className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-[#0C2D24] px-6 py-3 text-sm font-bold text-white shadow-md transition hover:bg-[#174839]"
+            >
+              <span>{locale === 'ar' ? 'إنشاء دعوة سريعة (أقل من دقيقة)' : 'Quick Create (< 60s)'}</span>
+              <ArrowRight size={16} className={dir === 'rtl' ? 'rotate-180' : ''} aria-hidden="true" />
+            </Link>
+          </div>
         </header>
 
         <div className="grid gap-6 md:grid-cols-2 mt-2">

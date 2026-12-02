@@ -1,6 +1,7 @@
 import {
   type ReactNode,
   useCallback,
+  useDeferredValue,
   useEffect,
   useMemo,
   useRef,
@@ -621,6 +622,9 @@ export function PartyStudio({
 
   const activeBlock = blocks.find((b) => b.id === selectedBlockId);
 
+  const deferredEvent = useDeferredValue(event);
+  const deferredBlocks = useDeferredValue(blocks);
+
   // Active theme colors for studio previews
   const styleKey = resolvePartyStyleId(event.templateId, event.styleId);
   const activeStyle = partyStyles[styleKey] ?? partyStyles['luxury-emerald'];
@@ -902,8 +906,8 @@ export function PartyStudio({
               ) : (
                 /* Seamless Luxury Poster View */
                 <PartyInvitationRenderer
-                  event={event}
-                  blocks={blocks}
+                  event={deferredEvent}
+                  blocks={deferredBlocks}
                   invitationLocale={invitationLocale}
                   uiLocale={appLocale}
                   isEditMode={!isPreviewOnly}
@@ -2056,6 +2060,23 @@ export function PartyStudio({
                                 {isArabic
                                   ? 'مقدمة سينمائية تظهر للضيف بختم شمعي ثلاثي الأبعاد ينكسر عند اللمس'
                                   : 'Cinematic opening experience where guests tap an embossed 3D wax seal to reveal the invitation'}
+                              </p>
+                            </div>
+                          </label>
+                          <label className="flex items-start gap-2.5 pt-2 border-t border-black/10 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(event.hideBranding)}
+                              onChange={(e) => updateEventFields({ hideBranding: e.target.checked })}
+                              data-testid="input-toggle-white-label"
+                              className="mt-0.5 h-4 w-4 rounded text-[#0A2E23]"
+                            />
+                            <div className="flex-1">
+                              <span className="block text-xs font-bold text-[#0A2E23]">
+                                {isArabic ? 'الوضع الخاص بدون شعار (رويال / المنظمين)' : 'White-Label Mode (Royal / Planners)'}
+                              </span>
+                              <p className="text-[10px] text-[#2D2421]/60 mt-0.5">
+                                {isArabic ? 'إخفاء توقيع QuickRSVP أسفل صفحة الضيف' : 'Hide QuickRSVP attribution footer on guest links'}
                               </p>
                             </div>
                           </label>

@@ -71,6 +71,19 @@ export async function checkInPartyMembers(value: string, eventId: string, arrivi
   return data as CheckinResolution;
 }
 
+export async function resolveCheckinByGuestId(guestId: string, eventId: string): Promise<CheckinResolution> {
+  if (!guestId) return { status: 'invalid' };
+  const { data, error } = await getSupabase().rpc('resolve_checkin_by_guest_id', { p_event_id: eventId, p_guest_id: guestId });
+  if (error) fail(error);
+  return data as CheckinResolution;
+}
+
+export async function checkInPartyMembersByGuestId(guestId: string, eventId: string, arrivingCount: number): Promise<CheckinResolution> {
+  const { data, error } = await getSupabase().rpc('check_in_party_members_by_guest_id', { p_event_id: eventId, p_guest_id: guestId, p_arriving_count: arrivingCount });
+  if (error) fail(error);
+  return data as CheckinResolution;
+}
+
 export async function setGuestCheckinCount(guestId: string, checkedInCount: number): Promise<CheckinResolution> {
   const { data, error } = await getSupabase().rpc('set_guest_checkin_count', { p_guest_id: guestId, p_checked_in_count: checkedInCount });
   if (error) fail(error);

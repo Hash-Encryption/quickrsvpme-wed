@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  Clock, Edit2, MessageCircle, MoreVertical, Plus, Search,
+  Clock, Download, Edit2, MessageCircle, MoreVertical, Plus, RefreshCw, Search,
   Trash2, User, UserCheck, UserMinus, UserPlus, UserX, Users, X
 } from 'lucide-react';
 
@@ -12,7 +12,7 @@ import { checkinStatus, setGuestCheckinCount } from '@/backend/phase3';
 import type { EventGuest, GeneralInvitationRequest } from '@/backend/types';
 import { useAppLocale } from '@/i18n/app-locale';
 import { getWhatsAppShareUrl, normalizeSaudiWhatsAppPhone } from '@/wedding/model';
-import { invitationUrl } from '../operations';
+import { guestsCsv, invitationUrl, resolveStableGuestToken } from '../operations';
 import type { ProjectSummary } from '../projects';
 
 type FilterType = 'all' | 'accepted' | 'pending' | 'declined';
@@ -80,17 +80,62 @@ export function EventGuests({ project }: { project: ProjectSummary }) {
     void refresh().finally(() => setLoading(false));
   }, [project.id]);
 
-  // Strict token isolation: retrieve or rotate personal token strictly keyed by guest.id
+  // Strict token isolation: reuse existing share_token without rotating; only backfill if null
   const getGuestUrl = async (guest: EventGuest): Promise<string> => {
-    let token = tokens[guest.id] || (guest as unknown as { token?: string }).token;
-    if (!token) {
-      token = await rotatePersonalInvitation(guest.id);
-      if (token) {
-        const resolvedToken = token;
-        setTokens((prev) => ({ ...prev, [guest.id]: resolvedToken }));
-      }
+    const { token, rotated } = await resolveStableGuestToken(guest, tokens, rotatePersonalInvitation);
+    if (token && (rotated || !tokens[guest.id])) {
+      setTokens((prev) => ({ ...prev, [guest.id]: token }));
     }
     return token ? invitationUrl(window.location.origin, import.meta.env.BASE_URL, token) : '';
+  };
+
+  const regenerateGuestLink = async (guest: EventGuest) => {
+    const confirmed = window.confirm(
+      locale === 'ar'
+        ? `سيؤدي إعادة إنشاء رابط "${guest.name}" إلى إبطال الرابط السابق وبطاقة الدخول السابقة. هل تريد المتابعة؟`
+        : `Regenerating the link for "${guest.name}" will invalidate their previous invite link and QR pass. Continue?`
+    );
+    if (!confirmed) return;
+    setBusy(`regen-${guest.id}`);
+    setError('');
+    try {
+      const nextToken = await rotatePersonalInvitation(guest.id);
+      if (nextToken) {
+        setTokens((prev) => ({ ...prev, [guest.id]: nextToken }));
+      }
+      await refresh();
+    } catch {
+      setError(t('operationFailed'));
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const exportGuestsCsv = () => {
+    const csv = guestsCsv(
+      guests.map((guest) => ({
+        id: guest.id,
+        projectKey: project.id,
+        name: guest.name,
+        phone: guest.phone ?? '',
+        allowedCompanions: guest.allowed_companions,
+        guestCount: guest.confirmed_party_size,
+        rsvp: guest.rsvp_status,
+        token:
+          tokens[guest.id] ||
+          guest.personal_invitations?.find((inv) => !inv.revoked_at && inv.share_token)?.share_token ||
+          '',
+        checkedIn: guest.checked_in_count > 0,
+        message: guest.custom_message ?? '',
+      }))
+    );
+    const blob = new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${project.name.replace(/[^\w\u0600-\u06FF-]+/g, '-') || 'guests'}-guests.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
   };
 
   const openGuestWhatsApp = async (guest: EventGuest) => {
@@ -229,9 +274,21 @@ export function EventGuests({ project }: { project: ProjectSummary }) {
               : t('managePartyGuestsSubtitle')}
           </p>
         </div>
-        <span className="rounded-full border border-[rgba(194,155,97,0.22)] bg-white px-3.5 py-1.5 text-xs font-semibold text-[#17251F] tabular-nums shadow-xs">
-          {guests.length} {t('guestRecords')}
-        </span>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            data-testid="button-export-guests-csv"
+            disabled={guests.length === 0}
+            onClick={exportGuestsCsv}
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-[#E8E2D8] bg-white px-3.5 py-2 text-xs font-semibold text-[#17251F] shadow-xs transition hover:border-[#0C2D24] disabled:opacity-40"
+          >
+            <Download size={13} aria-hidden="true" />
+            <span>{locale === 'ar' ? 'تصدير CSV' : 'Export CSV'}</span>
+          </button>
+          <span className="rounded-full border border-[rgba(194,155,97,0.22)] bg-white px-3.5 py-1.5 text-xs font-semibold text-[#17251F] tabular-nums shadow-xs">
+            {guests.length} {t('guestRecords')}
+          </span>
+        </div>
       </div>
 
       {error && (
@@ -430,6 +487,19 @@ export function EventGuests({ project }: { project: ProjectSummary }) {
                   >
                     <MessageCircle size={15} aria-hidden="true" />
                     <span className="whitespace-nowrap">{t('sendOnWhatsApp')}</span>
+                  </button>
+
+                  {/* Regenerate Link Button (explicit rotation with confirmation) */}
+                  <button
+                    type="button"
+                    data-testid={`button-regen-guest-${guest.id}`}
+                    aria-label={`${locale === 'ar' ? 'إعادة إنشاء الرابط' : 'Regenerate Link'} - ${guest.name}`}
+                    title={locale === 'ar' ? 'إعادة إنشاء الرابط' : 'Regenerate Link'}
+                    disabled={busy === `regen-${guest.id}`}
+                    onClick={() => void regenerateGuestLink(guest)}
+                    className="flex h-10 w-10 sm:h-11 sm:w-11 items-center justify-center rounded-xl border border-[#E8E2D8] bg-[#FAF8F4] text-[#564F46] transition hover:border-[#8c302b] hover:text-[#8c302b] active:scale-95 disabled:opacity-50"
+                  >
+                    <RefreshCw size={15} aria-hidden="true" />
                   </button>
 
                   {/* Edit Guest Button */}

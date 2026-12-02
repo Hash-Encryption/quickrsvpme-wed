@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
+import { memo, useDeferredValue, useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
   Check,
@@ -27,6 +27,7 @@ import {
   clampGuestCount,
   normalizeWeddingRsvpDraft,
   floralThemes,
+  sanitizeExternalUrl,
   weddingFonts,
   resolveInvitationTitle,
   type ArabicFont,
@@ -50,7 +51,7 @@ import {
   type WeddingTransformBlockId,
   type BlockTransform,
 } from "./presentation";
-import { QRPassMark } from "../party/PartyInvitationRenderer";
+import { RealQRCode } from "../components/RealQRCode.tsx";
 import { PartyEnvelopeOpener } from "../party/PartyEnvelopeOpener";
 import { WeddingMotionLayer } from "./WeddingMotionLayer";
 import { WeddingSceneEngine } from "./WeddingSceneEngine";
@@ -124,7 +125,7 @@ function resolveCoupleMonogram(event: WeddingEventData, locale: InvitationLocale
   return locale === "ar" ? "ف & ر" : "F & R";
 }
 
-export function WeddingInvitationRenderer({
+export const WeddingInvitationRenderer = memo(function WeddingInvitationRenderer({
   event,
   guest,
   rsvpStatus = "pending",
@@ -241,16 +242,28 @@ export function WeddingInvitationRenderer({
                 onClose={() => setDrawerOpen(false)}
                 onSubmit={async (response) => {
                   await onSubmit(response);
-                  setDrawerOpen(false);
+                  if (response.status !== "accepted") {
+                    setDrawerOpen(false);
+                  }
                 }}
               />
             )}
           </AnimatePresence>
         }
       />
+      {!event.hideBranding && !preview && (
+        <div
+          data-testid="wedding-branding-footer"
+          className="fixed bottom-2 inset-x-0 z-10 pointer-events-none flex justify-center"
+        >
+          <span className="rounded-full bg-black/35 px-2.5 py-0.5 text-[10px] font-medium tracking-wider text-white/80">
+            QuickRSVP.me
+          </span>
+        </div>
+      )}
     </>
   );
-}
+});
 
 function WeddingInvitationSceneRenderer({
   blocks,
@@ -416,7 +429,7 @@ function WeddingSemanticBlockContent({
                 {block.gregorianDate}
               </strong>
             )}
-            {block.hijriDate && <span dir="rtl">{block.hijriDate}</span>}
+            {block.hijriDate && <span dir={localeDirection(locale)}>{block.hijriDate}</span>}
           </div>
         )}
         {(block.receptionTime || block.dinnerTime) && (
@@ -436,14 +449,17 @@ function WeddingSemanticBlockContent({
       </div>
     );
   }
-  if (block.id === "venue")
+  if (block.id === "venue") {
+    const safeBlockMapUrl = sanitizeExternalUrl(block.mapUrl);
     return (
       <div className="wedding-scene wedding-details">
         {block.venue && <p className="wedding-venue">{block.venue}</p>}
         {block.city && <p className="wedding-city">{block.city}</p>}
-        {block.mapUrl && <a className="wedding-map" href={block.mapUrl} target="_blank" rel="noreferrer"><MapPin size={13} /> {invitationT(locale, "viewLocation")}</a>}
+        {safeBlockMapUrl && <a className="wedding-map" href={safeBlockMapUrl} target="_blank" rel="noreferrer"><MapPin size={13} /> {invitationT(locale, "viewLocation")}</a>}
       </div>
     );
+  }
+  const safeVenueMapUrl = sanitizeExternalUrl(venueMapUrl);
   return (
     <div className="wedding-scene wedding-rsvp-reveal">
       {/* 1-Tap Saudi Wedding Etiquette Badges */}
@@ -461,16 +477,18 @@ function WeddingSemanticBlockContent({
 
       {/* Functional In-Frame Action Bar: 📍 Location + ✓ Confirm Attendance */}
       <div className="wedding-action-dock">
-        <a
-          href={venueMapUrl || 'https://maps.google.com'}
-          target="_blank"
-          rel="noreferrer"
-          className="wedding-action-btn wedding-action-btn--location"
-          data-testid="button-wedding-location"
-        >
-          <MapPin size={14} />
-          <span>{invitationT(locale, "viewLocation")}</span>
-        </a>
+        {safeVenueMapUrl && (
+          <a
+            href={safeVenueMapUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="wedding-action-btn wedding-action-btn--location"
+            data-testid="button-wedding-location"
+          >
+            <MapPin size={14} />
+            <span>{invitationT(locale, "viewLocation")}</span>
+          </a>
+        )}
 
         {!readOnly && (
           <button
@@ -549,6 +567,7 @@ function WeddingRSVPDrawer({
   const [message, setMessage] = useState(draft.message);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
+  const [confirmedPass, setConfirmedPass] = useState(false);
   const drawerRef = useRef<HTMLDivElement>(null);
   const reduceMotion = Boolean(useReducedMotion());
   const maxGuests = 1 + Math.max(0, guest.allowedCompanions);
@@ -596,6 +615,9 @@ function WeddingRSVPDrawer({
         guestCount: attendance === "accepted" ? guestCount : 0,
         message,
       });
+      if (attendance === "accepted") {
+        setConfirmedPass(true);
+      }
     } catch {
       setSubmitError(invitationT(locale, "saveError"));
     } finally {
@@ -695,7 +717,11 @@ function WeddingRSVPDrawer({
               </span>
             </div>
             <div className="flex justify-center mb-3">
-              <QRPassMark label="VIP Entry Pass" />
+              <RealQRCode
+                value={guest.token && guest.token !== "demo" ? guest.token : (guest.passId || "demo")}
+                label="VIP Entry Pass"
+                previewLabel={!guest.token || guest.token === "demo" ? (locale === "ar" ? "معاينة تجريبية" : "Demo preview") : undefined}
+              />
             </div>
             <div className="text-xs font-bold text-[#0C2D24] mb-1">
               {guest.name}
@@ -719,13 +745,29 @@ function WeddingRSVPDrawer({
             placeholder={invitationT(locale, "messagePlaceholder")}
           />
         </label>
+        <p className="mt-2 text-center text-[11px] leading-relaxed text-[#68615A]" data-testid="wedding-pdpl-notice">
+          {locale === "ar"
+            ? "تُشارك بيانات اسمك وحضورك مع صاحب المناسبة فقط لتنسيق الدخول."
+            : "Your name and attendance are shared only with the event host for entry coordination."}
+        </p>
         <button
           className="wedding-submit"
-          onClick={submit}
+          onClick={confirmedPass ? onClose : submit}
           disabled={submitting}
         >
-          {invitationT(locale, submitting ? "saving" : "save")}
+          {confirmedPass
+            ? (locale === "ar" ? "تم حفظ الرد · إغلاق" : "RSVP Saved · Done")
+            : invitationT(locale, submitting ? "saving" : "save")}
         </button>
+        {confirmedPass && (
+          <button
+            type="button"
+            className="mt-2 w-full text-center text-xs font-semibold text-[#8B7040] underline"
+            onClick={() => setConfirmedPass(false)}
+          >
+            {locale === "ar" ? "تعديل الرد" : "Edit RSVP"}
+          </button>
+        )}
         {submitError && <p role="alert">{submitError}</p>}
       </motion.div>
     </motion.div>
@@ -832,6 +874,7 @@ export function WeddingStudio({
 
   const positioning = event.visual.source === "uploaded-background" && event.visual.fitMode === "fill";
   const previewEvent = transientVisual ? { ...event, visual: transientVisual } : event;
+  const deferredPreviewEvent = useDeferredValue(previewEvent);
 
   const startPosition = (pointerEvent: ReactPointerEvent<HTMLDivElement>) => {
     if (!positioning || pointerEvent.button !== 0 || event.visual.source !== "uploaded-background") return;
@@ -1010,7 +1053,7 @@ export function WeddingStudio({
           >
             <WeddingInvitationRenderer
               key={`${event.presentation.motionPresetId}-${replayKey}`}
-              event={previewEvent}
+              event={deferredPreviewEvent}
               guest={guest}
               rsvpStatus={rsvpStatus}
               rsvpResponse={rsvpResponse}
@@ -1180,10 +1223,10 @@ export function WeddingStudio({
             )}
           </header>
           <main className="relative flex flex-1 items-center justify-center overflow-auto p-4 sm:p-6">
-            <div className="w-full max-w-[420px] aspect-[9/16] max-h-[88vh] rounded-3xl overflow-hidden shadow-2xl border border-white/10 bg-black">
+            <div className="w-full max-w-[420px] aspect-[9/16] max-h-[88dvh] rounded-3xl overflow-hidden shadow-2xl border border-white/10 bg-black">
               <WeddingInvitationRenderer
                 key={`modal-${event.presentation.motionPresetId}`}
-                event={previewEvent}
+                event={deferredPreviewEvent}
                 guest={guest}
                 rsvpStatus={rsvpStatus}
                 rsvpResponse={rsvpResponse}

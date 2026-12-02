@@ -1,4 +1,4 @@
-import { type CSSProperties, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, type CSSProperties, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   ArrowDown,
@@ -44,6 +44,7 @@ import {
 import { formatFullHijriDate } from '../utils/saudiCalendar.ts';
 import { hexToRgb, getRelativeLuminance, mixColors } from '../utils/brandColorExtractor.ts';
 import { PartyEnvelopeOpener } from './PartyEnvelopeOpener.tsx';
+import { RealQRCode } from '../components/RealQRCode.tsx';
 import './party.css';
 
 export type RSVPStatus = 'pending' | 'accepted' | 'declined';
@@ -84,68 +85,18 @@ export type PartyInvitationRendererProps = {
 };
 
 /**
- * High-density luxury SVG QR Code with finder patterns for Apple Wallet & VIP Gate Pass
+ * Real scannable QR Code for Apple Wallet & VIP Gate Pass
  */
-export function QRPassMark({ label }: { label: string }) {
-  const matrix = useMemo(() => {
-    const size = 11;
-    const grid: boolean[][] = Array.from({ length: size }, () => Array(size).fill(false));
-
-    const paintFinder = (row: number, col: number) => {
-      for (let r = 0; r < 3; r++) {
-        for (let c = 0; c < 3; c++) {
-          grid[row + r][col + c] = true;
-        }
-      }
-    };
-
-    paintFinder(0, 0);
-    paintFinder(0, 8);
-    paintFinder(8, 0);
-
-    for (let i = 3; i < 8; i++) {
-      grid[1][i] = i % 2 === 0;
-      grid[i][1] = i % 2 === 0;
-      grid[i][9] = i % 2 === 1;
-      grid[9][i] = i % 2 === 1;
-    }
-
-    for (let r = 3; r < 8; r++) {
-      for (let c = 3; c < 8; c++) {
-        grid[r][c] = (r * 7 + c * 13 + 5) % 3 < 2;
-      }
-    }
-
-    grid[0][4] = true;
-    grid[0][6] = true;
-    grid[10][4] = true;
-    grid[10][7] = true;
-    grid[10][10] = true;
-    grid[8][8] = true;
-
-    return grid;
-  }, []);
-
-  return (
-    <div
-      className="relative rounded-2xl bg-white p-3.5 shadow-md border border-[var(--party-accent)]/40"
-      aria-label={label}
-      data-testid="qr-pass"
-    >
-      <div className="grid grid-cols-11 gap-[2.5px] w-36 h-36">
-        {matrix.flatMap((row, r) =>
-          row.map((filled, c) => (
-            <span
-              key={`${r}-${c}`}
-              className={`rounded-[1.5px] transition-colors ${
-                filled ? 'bg-[#0A1A14]' : 'bg-transparent'
-              }`}
-            />
-          ))
-        )}
-      </div>
-    </div>
-  );
+export function QRPassMark({
+  label,
+  value = 'demo',
+  previewLabel,
+}: {
+  label: string;
+  value?: string;
+  previewLabel?: string;
+}) {
+  return <RealQRCode value={value} label={label} previewLabel={previewLabel} />;
 }
 
 export { parseEventDateDetails };
@@ -519,7 +470,7 @@ function localizeSeedBlock(block: StudioBlock, isAr: boolean): StudioBlock {
   return next;
 }
 
-export function PartyInvitationRenderer({
+export const PartyInvitationRenderer = memo(function PartyInvitationRenderer({
   event,
   blocks,
   guestName = 'الضيف الكريم',
@@ -1592,6 +1543,11 @@ export function PartyInvitationRenderer({
                   <LockKeyhole size={12} />
                   <span>{partyInvitationT(effectiveLocale, 'noAccount')}</span>
                 </div>
+                <p className="mt-2 text-center text-[11px] opacity-70" data-testid="party-pdpl-notice">
+                  {effectiveLocale === 'ar'
+                    ? 'تُشارك بيانات اسمك وحضورك مع صاحب المناسبة فقط لتنسيق الدخول.'
+                    : 'Your name and attendance are shared only with the event host for entry coordination.'}
+                </p>
               </motion.div>
             )}
 
@@ -1710,7 +1666,11 @@ export function PartyInvitationRenderer({
                   </p>
 
                   <div className="mx-auto mt-6 w-fit">
-                    <QRPassMark label={partyInvitationT(effectiveLocale, 'digitalPass')} />
+                    <QRPassMark
+                      label={partyInvitationT(effectiveLocale, 'digitalPass')}
+                      value={token && token !== 'demo' ? token : (passId || 'demo')}
+                      previewLabel={preview || !token || token === 'demo' ? (effectiveLocale === 'ar' ? 'معاينة تجريبية' : 'Demo preview') : undefined}
+                    />
                   </div>
 
                   <div className="mt-5 rounded-2xl border border-[var(--party-accent)]/25 bg-black/20 p-4 max-w-xs mx-auto text-xs">
@@ -1746,20 +1706,24 @@ export function PartyInvitationRenderer({
         </section>
 
         {/* Footer Note */}
-        <footer className="mt-16 text-center opacity-60">
-          <div className="mx-auto mb-4 h-px w-20 bg-[var(--party-accent)]/40" />
-          <p className="font-display text-sm sm:text-base italic">
-            {partyInvitationT(effectiveLocale, 'madeFor')}
-          </p>
-          {event.logoUrl && (logoPlacement === 'hero-seal' || logoPlacement === 'both-footer') && (
-            <div className="mt-4 flex justify-center">{renderLogo('max-h-7 opacity-70')}</div>
-          )}
-        </footer>
+        {(!event.hideBranding || (event.logoUrl && (logoPlacement === 'hero-seal' || logoPlacement === 'both-footer'))) && (
+          <footer className="mt-16 text-center opacity-60" data-testid="party-invitation-footer">
+            <div className="mx-auto mb-4 h-px w-20 bg-[var(--party-accent)]/40" />
+            {!event.hideBranding && (
+              <p className="font-display text-sm sm:text-base italic">
+                {partyInvitationT(effectiveLocale, 'madeFor')}
+              </p>
+            )}
+            {event.logoUrl && (logoPlacement === 'hero-seal' || logoPlacement === 'both-footer') && (
+              <div className="mt-4 flex justify-center">{renderLogo('max-h-7 opacity-70')}</div>
+            )}
+          </footer>
+        )}
         </div>
       </main>
     </div>
   );
-}
+});
 
 /**
  * Renders individual modular blocks including the 4 Custom Smart Section layouts:
@@ -2090,10 +2054,11 @@ function RenderBlockItem({
               <AnimatePresence initial={false}>
                 {openFaq === qIdx && (
                   <motion.p
-                    initial={{ opacity: 0, height: 0 }}
-                    animate={{ opacity: 1, height: 'auto' }}
-                    exit={{ opacity: 0, height: 0 }}
-                    className="overflow-hidden pt-2 text-xs leading-relaxed opacity-80"
+                    initial={{ opacity: 0, y: -4 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -4 }}
+                    transition={{ duration: 0.2 }}
+                    className="pt-2 text-xs leading-relaxed opacity-80"
                     dir="auto"
                   >
                     <bdi>{item.a}</bdi>

@@ -80,6 +80,7 @@ export type PartyEventData = {
   primaryColor: string | null;
   accentColor: string | null;
   typography: PartyTypography;
+  hideBranding?: boolean;
   layout: PartyLayout;
   motion: PartyMotion;
   decorations: boolean;
@@ -383,6 +384,7 @@ export const defaultPartyEvent: PartyEventData = {
   primaryColor: null,
   accentColor: null,
   typography: 'display',
+  hideBranding: false,
   layout: 'centered',
   motion: 'gentle',
   decorations: true,
@@ -419,6 +421,7 @@ export function mergePartyEvent(value: Partial<PartyEventData> | null | undefine
     typography: value?.typography === 'modern' ? 'modern' : 'display',
     layout: value?.layout === 'editorial' ? 'editorial' : 'centered',
     motion: value?.motion === 'none' ? 'none' : 'gentle',
+    hideBranding: Boolean(value?.hideBranding),
     decorations: value?.decorations !== false,
   };
 

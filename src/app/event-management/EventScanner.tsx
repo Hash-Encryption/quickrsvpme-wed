@@ -6,7 +6,7 @@ import {
 
 import { listGuests } from '@/backend/phase2';
 import {
-  checkInPartyMembers, resolveCheckin, scannerCameraFailure,
+  checkInPartyMembers, checkInPartyMembersByGuestId, resolveCheckin, resolveCheckinByGuestId, scannerCameraFailure,
   type CheckinResolution
 } from '@/backend/phase3';
 import {
@@ -14,8 +14,10 @@ import {
   listEventStaffTokens,
   listStaffGuests,
   resolveStaffCheckin,
+  resolveStaffCheckinByGuestId,
   revokeEventStaffToken,
   staffCheckInPartyMembers,
+  staffCheckInPartyMembersByGuestId,
   type EventStaffToken,
   type StaffCheckinResolution
 } from '@/backend/staff-scanner';
@@ -42,6 +44,7 @@ export function EventScanner({
   const [manualQuery, setManualQuery] = useState('');
   const [guests, setGuests] = useState<EventGuest[]>([]);
   const [value, setValue] = useState('');
+  const [selectedGuestId, setSelectedGuestId] = useState<string | null>(null);
   const [result, setResult] = useState<CheckinResolution | StaffCheckinResolution | null>(null);
   const [arriving, setArriving] = useState(1);
   const [busy, setBusy] = useState(false);
@@ -96,6 +99,7 @@ export function EventScanner({
       const trimmed = tokenCandidate.trim();
       if (!trimmed) return;
 
+      setSelectedGuestId(null);
       setBusy(true);
       setError('');
       try {
@@ -127,15 +131,56 @@ export function EventScanner({
     [isStaffMode, staffToken, staffPin, project.id, t, onStaffRevokedOrExpired]
   );
 
+  // Manual Lookup verification by guest ID (never passes guest.id to token_hash)
+  const verifyGuestById = useCallback(
+    async (guestId: string) => {
+      if (!guestId) return;
+
+      setValue('');
+      setSelectedGuestId(guestId);
+      setBusy(true);
+      setError('');
+      try {
+        if (isStaffMode && staffToken) {
+          const res = await resolveStaffCheckinByGuestId(staffToken, staffPin || '', guestId);
+          if (res.status === 'not_authorized') {
+            setError(t('accessExpired'));
+            onStaffRevokedOrExpired?.();
+            return;
+          }
+          setResult(res);
+          setArriving(Math.min(1, res.remaining_expected ?? 1));
+        } else if (project.id) {
+          const res = await resolveCheckinByGuestId(guestId, project.id);
+          setResult(res);
+          setArriving(Math.min(1, res.remaining_expected ?? 1));
+        }
+      } catch (caught) {
+        if (isStaffMode && caught instanceof Error && (caught.message.includes('42501') || caught.message.toLowerCase().includes('expired') || caught.message.toLowerCase().includes('invalid') || caught.message.toLowerCase().includes('not_authorized'))) {
+          setError(t('accessExpired'));
+          onStaffRevokedOrExpired?.();
+        } else {
+          setError(t('networkError') || t('operationFailed'));
+        }
+      } finally {
+        setBusy(false);
+      }
+    },
+    [isStaffMode, staffToken, staffPin, project.id, t, onStaffRevokedOrExpired]
+  );
+
   // Explicit check-in step
   const executeCheckIn = async () => {
-    if (!value.trim() || busy) return;
+    const useGuestId = Boolean(selectedGuestId && result?.guest_id === selectedGuestId);
+    if ((!useGuestId && !value.trim()) || busy) return;
 
     setBusy(true);
     setError('');
     try {
       if (isStaffMode && staffToken) {
-        const updated = await staffCheckInPartyMembers(staffToken, staffPin || '', value.trim(), arriving);
+        const updated = useGuestId && selectedGuestId
+          ? await staffCheckInPartyMembersByGuestId(staffToken, staffPin || '', selectedGuestId, arriving)
+          : await staffCheckInPartyMembers(staffToken, staffPin || '', value.trim(), arriving);
         if (updated.status === 'not_authorized') {
           setError(t('accessExpired'));
           onStaffRevokedOrExpired?.();
@@ -143,7 +188,9 @@ export function EventScanner({
         }
         setResult(updated);
       } else if (project.id) {
-        const updated = await checkInPartyMembers(value.trim(), project.id, arriving);
+        const updated = useGuestId && selectedGuestId
+          ? await checkInPartyMembersByGuestId(selectedGuestId, project.id, arriving)
+          : await checkInPartyMembers(value.trim(), project.id, arriving);
         setResult(updated);
       }
     } catch (caught) {
@@ -422,10 +469,7 @@ export function EventScanner({
                   key={guest.id}
                   type="button"
                   onClick={async () => {
-                    const personalInv = guest.personal_invitations?.[0];
-                    const token = (guest as unknown as { token?: string }).token || personalInv?.id || guest.id;
-                    setValue(token);
-                    await verifyToken(token);
+                    await verifyGuestById(guest.id);
                   }}
                   className="flex w-full items-center justify-between rounded-xl border border-[#E8E2D8] p-3 text-start hover:border-[var(--qr-primary)] hover:bg-[#FAF8F4] transition"
                 >

@@ -153,18 +153,6 @@ export function WeddingSceneEngine({
       aria-label={invitationT(locale, "invitation")}
       data-scene={activeScene?.id}
     >
-      {backgroundMediaUrl && (
-        <video
-          className="wedding-background-video"
-          src={backgroundMediaUrl}
-          autoPlay={!reduceMotion}
-          loop
-          muted
-          playsInline
-          preload="metadata"
-          aria-hidden="true"
-        />
-      )}
       {musicUrl && <audio ref={audioRef} src={musicUrl} loop preload="none" />}
 
       {activeScene && renderScene(activeScene, {

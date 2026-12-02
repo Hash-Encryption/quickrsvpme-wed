@@ -10,7 +10,7 @@ import { createGeneralInvitation, listGuests, rotatePersonalInvitation } from '@
 import type { EventGuest } from '@/backend/types';
 import { useAppLocale } from '@/i18n/app-locale';
 import { getWhatsAppShareUrl, normalizeSaudiWhatsAppPhone } from '@/wedding/model';
-import { invitationUrl } from '../operations';
+import { invitationUrl, resolveStableGuestToken } from '../operations';
 import { buildProjectRoute, type ProjectSummary } from '../projects';
 
 export function EventSend({ project }: { project: ProjectSummary }) {
@@ -80,15 +80,11 @@ export function EventSend({ project }: { project: ProjectSummary }) {
     }
   };
 
-  // Strict token isolation: Memoize and retrieve personal token strictly by guest.id
+  // Strict token isolation: reuse existing share_token without rotating; only backfill if null
   const getGuestPersonalUrl = async (guest: EventGuest): Promise<string> => {
-    let token = tokens[guest.id] || (guest as unknown as { token?: string }).token;
-    if (!token) {
-      token = await rotatePersonalInvitation(guest.id);
-      if (token) {
-        const resolvedToken = token;
-        setTokens((prev) => ({ ...prev, [guest.id]: resolvedToken }));
-      }
+    const { token, rotated } = await resolveStableGuestToken(guest, tokens, rotatePersonalInvitation);
+    if (token && (rotated || !tokens[guest.id])) {
+      setTokens((prev) => ({ ...prev, [guest.id]: token }));
     }
     return token ? invitationUrl(window.location.origin, import.meta.env.BASE_URL, token) : '';
   };

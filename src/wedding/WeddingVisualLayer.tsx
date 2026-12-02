@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from "react";
+import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import type { WeddingStyle, WeddingVisualTemplateId } from "./model";
 import type { WeddingVisualSelection } from "./upload";
 
@@ -64,6 +64,11 @@ export function WeddingVisualLayer({
     );
   }
 
+  const [videoFailed, setVideoFailed] = useState(false);
+  useEffect(() => {
+    setVideoFailed(false);
+  }, [videoUrl]);
+
   const ambientEffect = style?.ambientOverlayEffect && style.ambientOverlayEffect !== "none"
     ? style.ambientOverlayEffect
     : null;
@@ -73,23 +78,25 @@ export function WeddingVisualLayer({
 
   return (
     <div className="wedding-visual-layer" aria-hidden="true">
-      {videoUrl && (
-        <video
-          className="wedding-background-video"
-          src={videoUrl}
-          autoPlay={isPlaying}
-          loop
-          muted
-          playsInline
-          aria-hidden="true"
-        />
-      )}
       <div
         className={`wedding-visual-runtime wedding-visual-runtime--${backgroundMotion} ${resolved ? "is-resolved" : ""}`}
         style={runtimeStyle}
       >
         {artwork}
       </div>
+      {videoUrl && !videoFailed && (
+        <video
+          className="wedding-background-video"
+          src={videoUrl}
+          autoPlay
+          loop
+          muted
+          playsInline
+          preload="metadata"
+          onError={() => setVideoFailed(true)}
+          aria-hidden="true"
+        />
+      )}
       {dimmerOpacity > 0 && (
         <div
           className="wedding-readability-dimmer"

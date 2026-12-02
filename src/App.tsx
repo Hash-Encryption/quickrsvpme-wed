@@ -1,4 +1,4 @@
-import { type ReactNode, type ComponentType, type CSSProperties, useContext, useEffect, useMemo, useRef, useState, createContext } from 'react';
+import { lazy, Suspense, type ReactNode, type ComponentType, type CSSProperties, useContext, useEffect, useMemo, useRef, useState, createContext } from 'react';
 import { Button as CustomerButton, ErrorState, LoadingState, PageShell } from '@/components/customer-ui';
 import { ErrorBoundary, type ErrorFallbackProps } from '@/components/error-boundary';
 import { AppLanguageControl, AppLocaleProvider, useAppLocale } from '@/i18n/app-locale';
@@ -13,27 +13,37 @@ import {
   Utensils, X, XCircle,
 } from 'lucide-react';
 import { Link, Route, Switch, Router as WouterRouter, useLocation, useParams } from 'wouter';
-import { AuthPage } from '@/auth/AuthPage';
 import { AuthProvider, useAuth } from '@/auth/AuthProvider';
 import { RequireAuth } from '@/auth/RequireAuth';
 import { WeddingInvitationRenderer, WeddingStudio } from '@/wedding/WeddingMode';
 import { WeddingWorkspaceProvider, useWeddingWorkspace } from '@/wedding/WeddingWorkspaceProvider';
 import { anonymousDesignTransferFailedEvent, anonymousDesignTransferKey, anonymousDesignTransferResultKey, anonymousDesignTransferredEvent, hasDraftTransferMarker, requestAnonymousDesignTransfer, transferredDraftResult, withDraftTransferMarker } from '@/wedding/anonymous-transfer';
 import type { WeddingProject } from '@/wedding/workspace';
-import { AdminPage } from '@/admin/AdminPage';
-import { AccountPage } from '@/app/AccountPage';
-import { ChoosePlannerPage } from '@/app/ChoosePlannerPage';
-import { WeddingPlannerPage } from '@/app/WeddingPlannerPage';
-import { CreateWeddingPage } from '@/app/CreateWeddingPage';
-import { PartyPlannerPage } from '@/app/PartyPlannerPage';
-import { CreatePartyPage } from '@/app/CreatePartyPage';
-import { PartyTemplateSelectionPage } from '@/app/PartyTemplateSelectionPage';
-import { DashboardPage } from '@/app/DashboardPage';
 import { commercialSummary, normalizePublicationPolicy, type CommercialSource } from '@/app/commercial';
 import { allowedEventTransitions, isTerminalEvent } from '@/app/lifecycle';
 import { EmptyProjectSection, ProjectShell } from '@/app/ProjectShell';
-import { BackendGuestManager, BackendScanner, EventOperationsOverview, EventSend, EventSettings } from '@/app/Phase3Operations';
-import { StaffScannerPage } from '@/app/event-management/StaffScannerPage';
+
+const AuthPage = lazy(() => import('@/auth/AuthPage').then((m) => ({ default: m.AuthPage })));
+const LandingPage = lazy(() => import('@/app/LandingPage').then((m) => ({ default: m.LandingPage })));
+const PrivacyPage = lazy(() => import('@/app/LegalPages').then((m) => ({ default: m.PrivacyPage })));
+const TermsPage = lazy(() => import('@/app/LegalPages').then((m) => ({ default: m.TermsPage })));
+const AdminPage = lazy(() => import('@/admin/AdminPage').then((m) => ({ default: m.AdminPage })));
+const AccountPage = lazy(() => import('@/app/AccountPage').then((m) => ({ default: m.AccountPage })));
+const ChoosePlannerPage = lazy(() => import('@/app/ChoosePlannerPage').then((m) => ({ default: m.ChoosePlannerPage })));
+const WeddingPlannerPage = lazy(() => import('@/app/WeddingPlannerPage').then((m) => ({ default: m.WeddingPlannerPage })));
+const CreateWeddingPage = lazy(() => import('@/app/CreateWeddingPage').then((m) => ({ default: m.CreateWeddingPage })));
+const QuickCreatePage = lazy(() => import('@/app/QuickCreatePage').then((m) => ({ default: m.QuickCreatePage })));
+const PartyPlannerPage = lazy(() => import('@/app/PartyPlannerPage').then((m) => ({ default: m.PartyPlannerPage })));
+const CreatePartyPage = lazy(() => import('@/app/CreatePartyPage').then((m) => ({ default: m.CreatePartyPage })));
+const PartyTemplateSelectionPage = lazy(() => import('@/app/PartyTemplateSelectionPage').then((m) => ({ default: m.PartyTemplateSelectionPage })));
+const DashboardPage = lazy(() => import('@/app/DashboardPage').then((m) => ({ default: m.DashboardPage })));
+const PartyStudio = lazy(() => import('@/party/PartyStudio').then((m) => ({ default: m.PartyStudio })));
+const StaffScannerPage = lazy(() => import('@/app/event-management/StaffScannerPage').then((m) => ({ default: m.StaffScannerPage })));
+const EventOperationsOverview = lazy(() => import('@/app/event-management/EventOverview').then((m) => ({ default: m.EventOverview })));
+const BackendGuestManager = lazy(() => import('@/app/event-management/EventGuests').then((m) => ({ default: m.EventGuests })));
+const BackendScanner = lazy(() => import('@/app/event-management/EventScanner').then((m) => ({ default: m.EventScanner })));
+const EventSend = lazy(() => import('@/app/event-management/EventSend').then((m) => ({ default: m.EventSend })));
+const EventSettings = lazy(() => import('@/app/event-management/EventSettings').then((m) => ({ default: m.EventSettings })));
 import {
   buildProjectRoute,
   findAuthenticatedProjectEvent,
@@ -59,7 +69,6 @@ import {
 } from '@/wedding/model';
 import { defaultPartyEvent, formatPartyDate, mergePartyEvent, partyTemplates, type PartyEventData } from '@/party/model';
 import { PartyInvitationRenderer } from '@/party/PartyInvitationRenderer';
-import { PartyStudio } from '@/party/PartyStudio';
 import { createDesignDraft, createGeneralInvitation, createGuest, deleteDesignDraft, getDesignDraftPublishAccess, getGeneralInvitationRequestStatus, listDesignDrafts, listEventConfigs, listGuests, publishDesignDraft, recordInvitationOpen, resolveInvitation, rotatePersonalInvitation, savePartyConfig, submitGeneralInvitationRequest, submitPersonalRsvp, tagGuest, updateDesignDraft, updateGuest, type DesignDraft, type DesignDraftPublishAccess } from '@/backend/phase2';
 import { updateEvent } from '@/backend/events';
 import { loadCommercialSource } from '@/backend/commercial';
@@ -159,6 +168,8 @@ type EngineContextValue = {
   savePartyDraft: (overrideEvent?: PartyEventData, overrideBlocks?: StudioBlock[], overrideLocale?: InvitationLocale) => Promise<void>;
   loadPublicInvitation: (resolution: InvitationResolution, token: string, generalName?: string) => void;
   publicReadOnly: boolean;
+  publicRsvpError: string;
+  clearPublicRsvpError: () => void;
   storageAvailable: boolean;
 };
 const EngineContext = createContext<EngineContextValue | null>(null);
@@ -187,6 +198,7 @@ function EngineProvider({ children }: { children: ReactNode }) {
   const partyTransferRef = useRef<Promise<void> | null>(null);
   const partyUserRef = useRef<string | null>(null);
   const [publicInvitation, setPublicInvitation] = useState<{ token: string; kind: 'personal' | 'general'; requestId: string; readOnly: boolean } | null>(null);
+  const [publicRsvpError, setPublicRsvpError] = useState('');
   useEffect(() => {
     let raw: string | null;
     try {
@@ -334,7 +346,7 @@ function EngineProvider({ children }: { children: ReactNode }) {
         partySaveBlockedRef.current = true;
         if (import.meta.env.DEV) console.error('QuickRSVP Party autosave stopped after a backend conflict or failure.', caught);
       });
-    }, 2000);
+    }, 1500);
     return () => { if (partyTimerRef.current) clearTimeout(partyTimerRef.current); };
   }, [activePartyEventId, auth.session, partyBackendActive, state.blocks, state.invitationLocale, state.partyEvent]);
   const commitPublicRsvp = (rsvp: RSVPStatus, guestCount: number, message = '') => {
@@ -346,7 +358,12 @@ function EngineProvider({ children }: { children: ReactNode }) {
     setRsvp: (rsvp: RSVPStatus, guestCount?: number) => {
       const acceptedCount = clampGuestCount(guestCount ?? state.plusOnes + 1, state.weddingGuest.allowedCompanions);
       if (publicInvitation && rsvp !== 'pending') {
-        void commitPublicRsvp(rsvp, acceptedCount).then(() => setState((s) => ({ ...s, rsvp, plusOnes: rsvp === 'accepted' ? acceptedCount - 1 : 0 })));
+        setPublicRsvpError('');
+        void commitPublicRsvp(rsvp, acceptedCount)
+          .then(() => setState((s) => ({ ...s, rsvp, plusOnes: rsvp === 'accepted' ? acceptedCount - 1 : 0 })))
+          .catch((caught) => {
+            setPublicRsvpError(caught instanceof Error && caught.message ? caught.message : invitationT(state.invitationLocale, 'saveError'));
+          });
         return;
       }
       setState((s) => {
@@ -431,8 +448,10 @@ function EngineProvider({ children }: { children: ReactNode }) {
       setState((current) => ({ ...current, mode: resolution.event!.product_id === 'wedding' ? 'wedding' : 'standard', invitationLocale: resolution.event!.invitation_locale, partyEvent: resolution.event!.product_id === 'party' ? mergePartyEvent(configuration as Partial<PartyEventData>) : current.partyEvent, blocks: normalizeBlocks(configuration.blocks, current.blocks), weddingGuest: { ...defaultWeddingGuest, name: guest?.name ?? generalName, token, allowedCompanions, invitationVariantOverride: guest?.invitation_variant_override ?? undefined }, rsvp: guest?.rsvp_status ?? 'pending', plusOnes: Math.max(0, (guest?.confirmed_party_size ?? 1) - 1), weddingResponse: { guestCount: guest?.confirmed_party_size || 1, message: guest?.custom_message ?? '' } }));
     },
     publicReadOnly: publicInvitation?.readOnly ?? false,
+    publicRsvpError,
+    clearPublicRsvpError: () => setPublicRsvpError(''),
     storageAvailable,
-  }), [activePartyEventId, activeProject.id, publicInvitation, state, ready, storageAvailable]);
+  }), [activePartyEventId, activeProject.id, publicInvitation, publicRsvpError, state, ready, storageAvailable]);
   return <EngineContext.Provider value={value}>{children}</EngineContext.Provider>;
 }
 
@@ -492,7 +511,7 @@ function QRMark({ label }: { label: string }) {
 const blockIcons: Record<BlockKey, IconType> = { catering: Utensils, dress: Shirt, schedule: CalendarDays, registry: Heart, song: Music2, faq: HelpCircle, text: Edit3, venue: CalendarDays, host: Heart, cta: ExternalLink, divider: ArrowDown, spacer: ArrowDown };
 
 function GuestPage({ preview = false, onSelectBlock }: { preview?: boolean; onSelectBlock?: (id: string) => void } = {}) {
-  const { state, ready, setRsvp, setSong, setMeal, submitWeddingRsvp, loadPublicInvitation, publicReadOnly } = useEngine();
+  const { state, ready, setRsvp, setSong, setMeal, submitWeddingRsvp, loadPublicInvitation, publicReadOnly, publicRsvpError, clearPublicRsvpError } = useEngine();
   const { activeProject } = useWeddingWorkspace();
   const { token } = useParams<{ token: string }>();
   const [resolution, setResolution] = useState<InvitationResolution | null>(null);
@@ -571,24 +590,43 @@ function GuestPage({ preview = false, onSelectBlock }: { preview?: boolean; onSe
   />;
 
   return (
-    <PartyInvitationRenderer
-      event={partyEvent}
-      blocks={state.blocks}
-      guestName={state.weddingGuest.name}
-      passId={state.weddingGuest.passId}
-      rsvpStatus={displayedRsvp}
-      guestCount={partyGuestCount}
-      maxGuests={1 + state.weddingGuest.allowedCompanions}
-      song={state.song}
-      meal={state.meal}
-      invitationLocale={state.invitationLocale}
-      preview={preview}
-      readOnly={publicReadOnly}
-      onRsvp={(newStatus, newGuestCount) => setRsvp(newStatus, newGuestCount)}
-      onSongChange={(newSong) => !preview && setSong(newSong)}
-      onMealChange={(newMeal) => !preview && setMeal(newMeal)}
-      onSelectBlock={onSelectBlock}
-    />
+    <>
+      {publicRsvpError && (
+        <div
+          role="alert"
+          className="fixed inset-x-4 bottom-4 z-50 mx-auto flex max-w-md items-center justify-between gap-3 rounded-2xl border border-[#8c302b]/30 bg-[#FDF0ED] px-4 py-3 text-sm text-[#8c302b] shadow-lg"
+        >
+          <span>{publicRsvpError}</span>
+          <button
+            type="button"
+            onClick={clearPublicRsvpError}
+            aria-label="Dismiss"
+            className="rounded-full p-1 hover:bg-[#8c302b]/10"
+          >
+            <X size={16} aria-hidden="true" />
+          </button>
+        </div>
+      )}
+      <PartyInvitationRenderer
+        event={partyEvent}
+        blocks={state.blocks}
+        guestName={state.weddingGuest.name}
+        token={token ?? state.weddingGuest.token}
+        passId={state.weddingGuest.passId}
+        rsvpStatus={displayedRsvp}
+        guestCount={partyGuestCount}
+        maxGuests={1 + state.weddingGuest.allowedCompanions}
+        song={state.song}
+        meal={state.meal}
+        invitationLocale={state.invitationLocale}
+        preview={preview}
+        readOnly={publicReadOnly}
+        onRsvp={(newStatus, newGuestCount) => setRsvp(newStatus, newGuestCount)}
+        onSongChange={(newSong) => !preview && setSong(newSong)}
+        onMealChange={(newMeal) => !preview && setMeal(newMeal)}
+        onSelectBlock={onSelectBlock}
+      />
+    </>
   );
 }
 
@@ -603,7 +641,7 @@ function GuestBlock({ block, index, openFaq, setOpenFaq, song, setSong, meal, se
     {block.key === 'schedule' && <><h2 className="font-display text-4xl text-[#0A2E23]">{c.heading}</h2><div className="mt-7 space-y-0">{[['17:30', 'arrival'], ['18:15', 'ceremony'], ['19:00', 'dinner'], ['21:30', 'dancing']].map(([time, key]) => <div key={time} className="flex gap-5 border-s border-[#D4AF37] py-3 ps-5"><span className="w-20 shrink-0 font-mono text-[10px] font-bold text-[#A98219]" dir="ltr">{time}</span><span className="text-sm text-[#2D2421]/75">{partyInvitationT(state.invitationLocale, key as PartyInvitationKey)}</span></div>)}</div></>}
     {block.key === 'registry' && <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between"><div><h2 className="font-display text-4xl text-[#0A2E23]">{c.heading}</h2><p className="mt-2 max-w-md text-sm leading-6 text-[#2D2421]/65">{partyInvitationT(state.invitationLocale, 'registryBody')}</p></div><Button variant="ivory" icon={ExternalLink} onClick={() => window.open('https://example.com', '_blank')}>{partyInvitationT(state.invitationLocale, 'viewRegistry')}</Button></div>}
     {block.key === 'song' && <><h2 className="break-words font-display text-4xl text-[#0A2E23]">{c.heading}</h2><p className="mt-2 text-sm text-[#2D2421]/65">{partyInvitationT(state.invitationLocale, 'songHelp')}</p><div className="mt-6 flex flex-col gap-3 sm:flex-row"><input value={song} onChange={(e) => setSong(e.target.value)} data-testid="input-song-request" aria-label={partyInvitationT(state.invitationLocale, 'songPlaceholder')} placeholder={partyInvitationT(state.invitationLocale, 'songPlaceholder')} className="focus-ring min-h-11 min-w-0 flex-1 rounded-full border border-[#D4AF37]/50 bg-[#FFFDF9]/60 px-5 py-3 text-sm outline-none placeholder:text-[#2D2421]/35" /><Button variant="dark" icon={Music2} onClick={() => setSong(song)}>{partyInvitationT(state.invitationLocale, 'saveSong')}</Button></div></>}
-    {block.key === 'faq' && <><h2 className="break-words font-display text-4xl text-[#0A2E23]">{c.heading}</h2><div className="mt-5">{c.questions?.map((item, qIndex) => <div key={item.q} className="border-b border-[#D4AF37]/35"><button onClick={() => setOpenFaq(openFaq === qIndex ? null : qIndex)} data-testid={`button-faq-${qIndex}`} aria-expanded={openFaq === qIndex} className="focus-ring flex w-full items-center justify-between gap-3 py-4 text-start text-sm font-semibold text-[#2D2421]"><span className="break-words">{item.q}</span><ChevronDown aria-hidden="true" size={16} className={`shrink-0 text-[#A98219] transition-transform ${openFaq === qIndex ? 'rotate-180' : ''}`} /></button><AnimatePresence initial={false}>{openFaq === qIndex && <motion.p initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="overflow-hidden pb-4 text-sm leading-6 text-[#2D2421]/65">{item.a}</motion.p>}</AnimatePresence></div>)}</div></>}
+    {block.key === 'faq' && <><h2 className="break-words font-display text-4xl text-[#0A2E23]">{c.heading}</h2><div className="mt-5">{c.questions?.map((item, qIndex) => <div key={item.q} className="border-b border-[#D4AF37]/35"><button onClick={() => setOpenFaq(openFaq === qIndex ? null : qIndex)} data-testid={`button-faq-${qIndex}`} aria-expanded={openFaq === qIndex} className="focus-ring flex w-full items-center justify-between gap-3 py-4 text-start text-sm font-semibold text-[#2D2421]"><span className="break-words">{item.q}</span><ChevronDown aria-hidden="true" size={16} className={`shrink-0 text-[#A98219] transition-transform ${openFaq === qIndex ? 'rotate-180' : ''}`} /></button><AnimatePresence initial={false}>{openFaq === qIndex && <motion.p initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={{ duration: 0.2 }} className="pb-4 text-sm leading-6 text-[#2D2421]/65">{item.a}</motion.p>}</AnimatePresence></div>)}</div></>}
     {['text', 'venue', 'host', 'cta'].includes(block.key) && <div><h2 className="break-words font-display text-4xl text-[#0A2E23]">{c.heading}</h2>{c.note && <p className="mt-3 whitespace-pre-line text-sm leading-7 text-[#2D2421]/65">{c.note}</p>}{block.key === 'cta' && /^https?:\/\//.test(c.url ?? '') && (onSelect ? <span className="mt-5 inline-flex min-h-11 items-center rounded-full bg-[#0A2E23] px-5 text-xs font-semibold text-white">{c.heading}</span> : <a href={c.url} target="_blank" rel="noreferrer" className="mt-5 inline-flex min-h-11 items-center rounded-full bg-[#0A2E23] px-5 text-xs font-semibold text-white">{c.heading}</a>)}</div>}
     {block.key === 'divider' && <hr className="border-[#D4AF37]/50" />}
     {block.key === 'spacer' && <div className="h-14" aria-hidden="true" />}
@@ -1328,21 +1366,32 @@ function ScrollToTop() {
   return null;
 }
 
+function HomeRoute() {
+  const auth = useAuth();
+  if (auth.loading) return <LoadingPage />;
+  return auth.session ? <RequireAuth><ChoosePlannerPage /></RequireAuth> : <LandingPage />;
+}
+
 function Router() {
   return (
     <ErrorBoundary resetKey={window.location.pathname} FallbackComponent={AppErrorFallback}>
       <ScrollToTop />
-      <Switch>
+      <Suspense fallback={<LoadingPage />}>
+        <Switch>
         <Route path="/auth" component={AuthPage} />
+        <Route path="/pricing">{() => <LandingPage />}</Route>
+        <Route path="/privacy">{() => <PrivacyPage />}</Route>
+        <Route path="/terms">{() => <TermsPage />}</Route>
         <Route path="/design/wedding">{() => <WeddingStudioPage />}</Route>
         <Route path="/design/party">{() => <PartyStudioPage />}</Route>
         <Route path="/i/:token" component={GuestRoute} />
         <Route path="/staff/:token" component={StaffScannerPage} />
         <Route path="/staff" component={StaffScannerPage} />
-        <Route path="/">{() => <RequireAuth><ChoosePlannerPage /></RequireAuth>}</Route>
-        <Route path="/planner/wedding/new">{() => <RequireAuth><CreateWeddingPage /></RequireAuth>}</Route>
+        <Route path="/" component={HomeRoute} />
+        <Route path="/create">{() => <RequireAuth><QuickCreatePage /></RequireAuth>}</Route>
+        <Route path="/planner/wedding/new">{() => <RequireAuth><QuickCreatePage initialMode="wedding" /></RequireAuth>}</Route>
         <Route path="/planner/wedding">{() => <RequireAuth><WeddingPlannerPage /></RequireAuth>}</Route>
-        <Route path="/planner/party/new">{() => <RequireAuth><CreatePartyPage /></RequireAuth>}</Route>
+        <Route path="/planner/party/new">{() => <RequireAuth><QuickCreatePage initialMode="party" /></RequireAuth>}</Route>
         <Route path="/planner/party/templates/:draftId">{() => <RequireAuth><PartyTemplateSelectionPage /></RequireAuth>}</Route>
         <Route path="/planner/party/templates">{() => <RequireAuth><PartyTemplateSelectionPage /></RequireAuth>}</Route>
         <Route path="/planner/party">{() => <RequireAuth><PartyPlannerPage /></RequireAuth>}</Route>
@@ -1359,7 +1408,8 @@ function Router() {
         <Route path="/studio">{() => <RequireAuth><StudioHubPage /></RequireAuth>}</Route>
         <Route path="/scanner">{() => <RequireAuth><LegacyRedirect path="/scanner" /></RequireAuth>}</Route>
         <Route component={NotFound} />
-      </Switch>
+        </Switch>
+      </Suspense>
     </ErrorBoundary>
   );
 }

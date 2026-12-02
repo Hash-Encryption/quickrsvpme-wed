@@ -62,8 +62,8 @@ export function PartyEnvelopeOpener({
         data-testid="party-envelope-opener"
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
-        exit={{ opacity: 0, scale: 1.05, transition: { duration: 0.6, ease: [0.22, 1, 0.36, 1] } }}
-        className={`fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md overflow-hidden ${className}`}
+        exit={{ opacity: 0, scale: 1.03, transition: { duration: 0.24, ease: [0.22, 1, 0.36, 1] } }}
+        className={`fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#090d0b]/92 overflow-hidden ${className}`}
         style={{
           '--party-bg': backgroundColor,
           '--party-accent': accentColor,

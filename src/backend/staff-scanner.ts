@@ -229,6 +229,67 @@ export async function staffCheckInPartyMembers(
   }
 }
 
+export async function resolveStaffCheckinByGuestId(
+  staffToken: string,
+  pin: string,
+  guestId: string
+): Promise<StaffCheckinResolution> {
+  if (!guestId) return { status: 'invalid' };
+  try {
+    const { data, error } = await getSupabase().rpc('resolve_staff_checkin_by_guest_id', {
+      p_staff_token: staffToken.trim(),
+      p_pin: pin.trim(),
+      p_guest_id: guestId,
+    });
+
+    if (error) {
+      if (error.code === '42501' || error.message?.includes('42501') || error.message?.includes('not_authorized')) {
+        return { status: 'not_authorized' };
+      }
+      fail(error);
+    }
+
+    return data as StaffCheckinResolution;
+  } catch (caught) {
+    const err = toBackendError(caught);
+    if (err.code === 'unauthorized') {
+      return { status: 'not_authorized' };
+    }
+    throw err;
+  }
+}
+
+export async function staffCheckInPartyMembersByGuestId(
+  staffToken: string,
+  pin: string,
+  guestId: string,
+  arrivingCount: number
+): Promise<StaffCheckinResolution> {
+  try {
+    const { data, error } = await getSupabase().rpc('staff_check_in_party_members_by_guest_id', {
+      p_staff_token: staffToken.trim(),
+      p_pin: pin.trim(),
+      p_guest_id: guestId,
+      p_arriving_count: arrivingCount,
+    });
+
+    if (error) {
+      if (error.code === '42501' || error.message?.includes('42501') || error.message?.includes('not_authorized')) {
+        return { status: 'not_authorized' };
+      }
+      fail(error);
+    }
+
+    return data as StaffCheckinResolution;
+  } catch (caught) {
+    const err = toBackendError(caught);
+    if (err.code === 'unauthorized') {
+      return { status: 'not_authorized' };
+    }
+    throw err;
+  }
+}
+
 export interface StaffGuestListResult {
   status: 'authorized' | 'not_authorized';
   guests: StaffGuestRecord[];

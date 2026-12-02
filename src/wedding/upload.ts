@@ -92,22 +92,34 @@ export function moveWeddingArtwork(
   });
 }
 
+function isValidHttpsUrl(value: string): boolean {
+  try {
+    return new URL(value).protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
 export function isValidWeddingBackgroundMetadata(
   value: unknown,
 ): value is WeddingUploadedBackground {
   if (!value || typeof value !== "object") return false;
   const item = value as Partial<WeddingUploadedBackground>;
-  return (
-    typeof item.fileName === "string" &&
-    item.fileName.trim().length > 0 &&
-    typeof item.mimeType === "string" &&
-    supportedWeddingBackgroundTypes.includes(
+  if (
+    typeof item.fileName !== "string" ||
+    item.fileName.trim().length === 0 ||
+    typeof item.mimeType !== "string" ||
+    !supportedWeddingBackgroundTypes.includes(
       item.mimeType as (typeof supportedWeddingBackgroundTypes)[number],
-    ) &&
-    typeof item.dataUrl === "string" &&
+    ) ||
+    typeof item.dataUrl !== "string"
+  ) {
+    return false;
+  }
+  const isDataUrl =
     item.dataUrl.length <= weddingBackgroundLimits.maxDataUrlLength &&
-    item.dataUrl.startsWith(`data:${item.mimeType};base64,`)
-  );
+    item.dataUrl.startsWith(`data:${item.mimeType};base64,`);
+  return isDataUrl || isValidHttpsUrl(item.dataUrl);
 }
 
 export function resolveWeddingVisualSelection(
@@ -247,4 +259,30 @@ export async function normalizeWeddingBackground(
   } finally {
     cleanup();
   }
+}
+
+/**
+ * Strips raw base64 dataUrl strings from event_configs JSONB before remote save,
+ * replacing them with the uploaded Storage https:// URL when available.
+ */
+export function stripBase64BackgroundFromConfig<T extends Record<string, unknown>>(
+  configuration: T,
+  publicUrl?: string,
+): T {
+  const visual = configuration.visual as Record<string, unknown> | undefined;
+  if (!visual || visual.source !== "uploaded-background") return configuration;
+  const bg = visual.uploadedBackground as Record<string, unknown> | undefined;
+  if (!bg || typeof bg.dataUrl !== "string" || !bg.dataUrl.startsWith("data:")) {
+    return configuration;
+  }
+  const nextBg = publicUrl
+    ? { ...bg, dataUrl: publicUrl }
+    : { fileName: bg.fileName, mimeType: bg.mimeType };
+  return {
+    ...configuration,
+    visual: {
+      ...visual,
+      uploadedBackground: nextBg,
+    },
+  };
 }

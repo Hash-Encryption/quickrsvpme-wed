@@ -120,6 +120,7 @@ export type WeddingEventData = {
   enableEnvelopeOpener?: boolean;
   waxSealMonogram?: string;
   etiquetteBadges?: string[];
+  hideBranding?: boolean;
 };
 
 export type WeddingGuestData = {
@@ -331,6 +332,7 @@ export const defaultWeddingEvent: WeddingEventData = {
   videoUrl: "",
   invitationVariant: "both",
   customWording: "",
+  hideBranding: false,
   visual: { source: "template" },
   style: {
     ...WeddingTemplateRegistry["soft-floral-garden"].defaults,
@@ -389,6 +391,7 @@ export function mergeWeddingEvent(
     waxSealMonogram: typeof persisted.waxSealMonogram === "string" ? persisted.waxSealMonogram : "",
     etiquetteBadges: Array.isArray(persisted.etiquetteBadges) ? persisted.etiquetteBadges : ["جنة الأطفال منازلهم"],
     videoUrl: typeof persisted.videoUrl === "string" ? persisted.videoUrl : (persisted.backgroundMediaUrl || ""),
+    hideBranding: Boolean(persisted.hideBranding),
   };
 }
 
@@ -427,6 +430,21 @@ export function normalizeWeddingRsvpDraft(
       : clampGuestCount(response.guestCount, allowedCompanions),
     message: response.message,
   };
+}
+
+export function sanitizeExternalUrl(url: string | null | undefined): string | null {
+  if (typeof url !== "string") return null;
+  const trimmed = url.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+      return parsed.toString();
+    }
+    return null;
+  } catch {
+    return null;
+  }
 }
 
 export function isValidGuestToken(

@@ -1308,6 +1308,27 @@ export function WeddingContextualSheet({
                 </label>
               </div>
 
+              <div className="flex items-center justify-between gap-3 pt-2 border-t border-[#F0EBE1]">
+                <div>
+                  <span className="text-xs font-bold text-[#0C2D24]">
+                    {locale === "ar" ? "إخفاء شعار QuickRSVP (باقة رويال / المنظمين)" : "White-Label Mode (Royal / Planners)"}
+                  </span>
+                  <p className="text-[11px] text-[#68615a]">
+                    {locale === "ar" ? "إخفاء توقيع المنصة أسفل الدعوة العامة" : "Hide QuickRSVP attribution footer on guest links"}
+                  </p>
+                </div>
+                <label className="relative inline-flex items-center cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(event.hideBranding)}
+                    onChange={(e) => onUpdate({ hideBranding: e.target.checked })}
+                    data-testid="toggle-white-label"
+                    className="sr-only peer"
+                  />
+                  <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#0C2D24]"></div>
+                </label>
+              </div>
+
               {event.enableEnvelopeOpener !== false && (
                 <div className="pt-2 border-t border-[#F0EBE1] space-y-2">
                   <label htmlFor="input-wax-seal-monogram" className="block text-xs font-semibold text-[#68615a]">
