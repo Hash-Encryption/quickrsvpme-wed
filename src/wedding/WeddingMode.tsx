@@ -19,6 +19,7 @@ import {
   Plus,
   Redo2,
   RotateCcw,
+  SkipForward,
   Sliders,
   Sparkles,
   Trash2,
@@ -30,6 +31,7 @@ import {
   clampGuestCount,
   hasVisibleWeddingExtraNotes,
   normalizeWeddingRsvpDraft,
+  normalizeWeddingSpeedMultiplier,
   floralThemes,
   sanitizeExternalUrl,
   weddingFonts,
@@ -38,6 +40,7 @@ import {
   type FloralTheme,
   type WeddingEventData,
   type WeddingGuestData,
+  type WeddingMotionSpeedPreset,
   type WeddingRsvp,
   type WeddingVariant,
   type WeddingVisualTemplateId,
@@ -225,6 +228,7 @@ export const WeddingInvitationRenderer = memo(function WeddingInvitationRenderer
         preview={preview}
         style={style}
         forceSettled={forceSettled}
+        speedMultiplier={normalizeWeddingSpeedMultiplier(event.style.textEntranceSpeed)}
         renderScene={(_scene, playback) => (
           <WeddingInvitationSceneRenderer
             blocks={semanticBlocks}
@@ -1421,8 +1425,8 @@ export function WeddingStudio({
         </div>
       )}
 
-      {/* Main Studio View: Centered 9:16 Preview Canvas */}
-      <div className="wedding-studio-main">
+      {/* Main Studio View: Centered 9:16 Preview Canvas + Sleek Motion Pill */}
+      <div className="wedding-studio-main flex flex-col items-center gap-2.5 pb-28 sm:pb-16">
         <div className="wedding-live-preview wedding-live-preview--dominant">
           <div
             className="wedding-preview-canvas wedding-preview-canvas--interactive"
@@ -1475,6 +1479,88 @@ export function WeddingStudio({
             )}
           </div>
         </div>
+
+        {/* Sleek Apple-Glass Motion Pill (Between 9:16 Card and Calm Canvas Dock, Hidden in Preview) */}
+        {!isPreviewActive && (
+          <div
+            data-testid="wedding-motion-pill"
+            className="apple-glass inline-flex max-w-[calc(100vw-24px)] flex-wrap items-center justify-center gap-1 rounded-full px-2 py-1 shadow-md border border-black/[0.08]"
+          >
+            <button
+              type="button"
+              onClick={handleReplay}
+              data-testid="motion-pill-replay"
+              aria-label={isArabic ? "إعادة الحركة" : "Replay"}
+              className="apple-press inline-flex min-h-10 items-center gap-1 rounded-full px-3 text-[11px] font-bold text-[#0C2D24] hover:bg-white/70"
+            >
+              <RotateCcw size={13} aria-hidden="true" />
+              <span>{isArabic ? "إعادة" : "Replay"}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setIsSettled(true);
+                setEnvelopeDismissed(true);
+                setReplayEnvelope(false);
+              }}
+              data-testid="motion-pill-end"
+              aria-label={isArabic ? "نهاية الحركة" : "End"}
+              className={`apple-press inline-flex min-h-10 items-center gap-1 rounded-full px-3 text-[11px] font-bold transition ${
+                isSettled
+                  ? "bg-[#0C2D24] text-white"
+                  : "text-[#0C2D24] hover:bg-white/70"
+              }`}
+            >
+              <SkipForward size={13} aria-hidden="true" />
+              <span>{isArabic ? "النهاية" : "End"}</span>
+            </button>
+
+            <span className="h-4 w-px bg-black/10" aria-hidden="true" />
+
+            <div
+              role="group"
+              aria-label={isArabic ? "سرعة الحركة" : "Animation Speed"}
+              data-testid="motion-pill-speed"
+              className="inline-flex items-center gap-0.5 rounded-full bg-black/[0.05] p-0.5"
+            >
+              {(
+                [
+                  { id: "slow", label: "0.75×", title: isArabic ? "بطيء" : "Slow" },
+                  { id: "normal", label: "1×", title: isArabic ? "عادي" : "Normal" },
+                  { id: "fast", label: "1.5×", title: isArabic ? "سريع" : "Fast" },
+                ] as const
+              ).map((preset) => {
+                const active = (event.style.textEntranceSpeed ?? "normal") === preset.id;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    data-testid={`motion-speed-${preset.id}`}
+                    aria-label={`${preset.title} (${preset.label})`}
+                    aria-pressed={active}
+                    onClick={() => {
+                      update({
+                        style: {
+                          ...event.style,
+                          textEntranceSpeed: preset.id as WeddingMotionSpeedPreset,
+                        },
+                      });
+                      handleReplay();
+                    }}
+                    className={`apple-press min-h-9 rounded-full px-2.5 text-[11px] font-bold apple-tabular transition ${
+                      active
+                        ? "bg-white text-[#0C2D24] shadow-xs"
+                        : "text-[#5A6560] hover:text-[#0C2D24]"
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Calm Canvas Dock OR Morphing Contextual Selection Bar */}
@@ -1546,6 +1632,9 @@ export function WeddingStudio({
           color={activeBlockTransform.color}
           palette={themeSwatches}
           onColorChange={(hex) => updateBlockTransform(selectedBlock, { color: hex })}
+          canReset={Math.abs(activeBlockTransform.x) > 0.001 || Math.abs(activeBlockTransform.y) > 0.001}
+          resetLabel={isArabic ? "توسيط" : "Reset"}
+          onReset={() => updateBlockTransform(selectedBlock, { x: 0, y: 0 })}
           canHide={optionalWeddingBlocks.has(selectedBlock)}
           hideLabel={isArabic ? "إخفاء" : "Hide"}
           onHide={() => {

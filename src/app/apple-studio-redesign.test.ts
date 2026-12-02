@@ -23,7 +23,11 @@ import {
   defaultWeddingEvent,
   hasVisibleWeddingExtraNotes,
   mergeWeddingEvent,
+  normalizeWeddingSpeedMultiplier,
+  scaleWeddingDurationMs,
 } from '../wedding/model.ts';
+import { resolveWeddingChoreography, weddingTimelineEnd } from '../wedding/scene-engine.ts';
+import { WeddingMotionPresets, clampWeddingBlockOffset } from '../wedding/presentation.ts';
 
 test('useLocalDraftHistory: applyEdit, undo, redo, discardChanges, markPublished, hasUnpublishedChanges, and 30-step cap', () => {
   const initial = { title: 'Draft 0', count: 0 };
@@ -165,4 +169,76 @@ test('Party block rail 1-to-1 correspondence: all preset blocks map to valid ren
     const studioBlock = customBoxToStudioBlock(box, false);
     assert.ok(renderedKeys.has(studioBlock.key), `Unexpected phantom block key: ${studioBlock.key}`);
   }
+});
+
+test('Wedding safe-zone drag: <8px tap produces zero change, >=8px clamps to ±0.25, and ±6px snaps to x=0', () => {
+  // Tap (<8px movement) -> zero coordinate change
+  const tap = clampWeddingBlockOffset({
+    startX: 0,
+    startY: 0.05,
+    deltaX: 5,
+    deltaY: 4,
+    width: 390,
+    height: 693,
+  });
+  assert.equal(tap.active, false);
+  assert.equal(tap.x, 0);
+  assert.equal(tap.y, 0.05);
+
+  // Drag >= 8px beyond safe-zone -> clamped strictly to ±0.25
+  const clamped = clampWeddingBlockOffset({
+    startX: 0.2,
+    startY: -0.2,
+    deltaX: 200,
+    deltaY: -200,
+    width: 390,
+    height: 693,
+  });
+  assert.equal(clamped.active, true);
+  assert.equal(clamped.x, 0.25);
+  assert.equal(clamped.y, -0.25);
+
+  // Drag within ±6px of center -> snaps cleanly to x = 0
+  const snapped = clampWeddingBlockOffset({
+    startX: 0.1,
+    startY: 0,
+    deltaX: -36, // 0.1 * 390 = 39px; 39 - 36 = 3px (within ±6px)
+    deltaY: 12,
+    width: 390,
+    height: 693,
+  });
+  assert.equal(snapped.active, true);
+  assert.equal(snapped.snapped, true);
+  assert.equal(snapped.x, 0);
+});
+
+test('Wedding animation speed multiplier normalizes safely, scales duration, and defaults backward-compatibly', () => {
+  assert.equal(normalizeWeddingSpeedMultiplier(undefined), 1);
+  assert.equal(normalizeWeddingSpeedMultiplier('slow'), 0.75);
+  assert.equal(normalizeWeddingSpeedMultiplier('normal'), 1);
+  assert.equal(normalizeWeddingSpeedMultiplier('fast'), 1.5);
+  assert.equal(normalizeWeddingSpeedMultiplier(0.2), 0.75);
+  assert.equal(normalizeWeddingSpeedMultiplier(4.0), 1.5);
+
+  assert.equal(scaleWeddingDurationMs(1200, 'slow'), 1600);
+  assert.equal(scaleWeddingDurationMs(1200, 'normal'), 1200);
+  assert.equal(scaleWeddingDurationMs(1200, 'fast'), 800);
+
+  const legacyMerged = mergeWeddingEvent({ style: { backgroundColor: '#FAF8F4', accentColor: '#8B7040', floralTheme: 'neutral-ivory', displayFont: 'amiri', bodyFont: 'ibm-plex-arabic' } });
+  assert.equal(normalizeWeddingSpeedMultiplier(legacyMerged.style.textEntranceSpeed), 1);
+});
+
+test('Wedding End/Skip settled state resolves immediately to final completed playback frame', () => {
+  const settledFrame = resolveWeddingChoreography(
+    [
+      { id: 'opening', text: 'بسم الله' },
+      { id: 'principals', lines: ['فيصل', 'ريم'] },
+      { id: 'rsvp', guestName: 'ضيف', status: 'pending', deadline: '' },
+    ],
+    WeddingMotionPresets['soft-dissolve'],
+    weddingTimelineEnd,
+    { direction: 'rtl', reduceMotion: false, settleScene: true, artworkMode: 'template' },
+  );
+  assert.equal(settledFrame.final, true);
+  assert.ok(settledFrame.items.every((item) => item.phase !== 'pending'));
 });

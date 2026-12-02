@@ -19,6 +19,29 @@ export type WeddingVariant = "women" | "men" | "both" | "family" | "custom";
 export type FloralTheme =
   "blush" | "dusty-blue" | "lavender" | "champagne" | "sage" | "neutral-ivory";
 export type ArabicFont = "amiri" | "reem-kufi" | "ibm-plex-arabic";
+export type WeddingMotionSpeedPreset = "slow" | "normal" | "fast";
+
+export const WEDDING_MOTION_SPEED_MULTIPLIERS: Record<WeddingMotionSpeedPreset, number> = {
+  slow: 0.75,
+  normal: 1,
+  fast: 1.5,
+};
+
+export function normalizeWeddingSpeedMultiplier(speed?: WeddingMotionSpeedPreset | number): number {
+  if (typeof speed === "number" && Number.isFinite(speed)) {
+    if (speed <= 0.85) return 0.75;
+    if (speed >= 1.25) return 1.5;
+    return 1;
+  }
+  if (speed === "slow") return 0.75;
+  if (speed === "fast") return 1.5;
+  return 1;
+}
+
+export function scaleWeddingDurationMs(durationMs: number, speed?: WeddingMotionSpeedPreset | number): number {
+  const multiplier = normalizeWeddingSpeedMultiplier(speed);
+  return Math.max(1, Math.round(durationMs / multiplier));
+}
 
 export const SAUDI_DAWAH_PRESETS = [
   {

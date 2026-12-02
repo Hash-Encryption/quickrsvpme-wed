@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, Edit3, EyeOff, Palette } from 'lucide-react';
+import { Check, Edit3, EyeOff, Palette, RotateCcw } from 'lucide-react';
 
 const DEFAULT_SWATCHES = ['#D4AF37', '#FAF6F0', '#0D2E24', '#1C1917', '#D8A48F'];
 
@@ -12,6 +12,9 @@ export type CanvasSelectionBarProps = {
   color?: string;
   palette?: string[];
   onColorChange?: (hex: string) => void;
+  canReset?: boolean;
+  resetLabel?: string;
+  onReset?: () => void;
   canHide?: boolean;
   hideLabel?: string;
   onHide?: () => void;
@@ -34,6 +37,9 @@ export function CanvasSelectionBar({
   color,
   palette = DEFAULT_SWATCHES,
   onColorChange,
+  canReset,
+  resetLabel,
+  onReset,
   canHide,
   hideLabel,
   onHide,
@@ -123,6 +129,20 @@ export function CanvasSelectionBar({
               }`}
             >
               <Palette size={14} className="text-[#0C2D24]" aria-hidden="true" />
+            </button>
+          )}
+
+          {canReset && onReset && (
+            <button
+              type="button"
+              onClick={onReset}
+              data-testid="selection-bar-reset"
+              aria-label={resetLabel}
+              title={resetLabel}
+              className="apple-press inline-flex h-9 items-center gap-1 rounded-xl border border-black/10 bg-white/75 px-2.5 text-xs font-semibold text-[#0C2D24]"
+            >
+              <RotateCcw size={13} aria-hidden="true" />
+              {resetLabel && <span className="hidden sm:inline">{resetLabel}</span>}
             </button>
           )}
 

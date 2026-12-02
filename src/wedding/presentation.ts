@@ -295,3 +295,40 @@ export function resolveWeddingMotionTarget(
     scale: state.scale ?? 1,
   };
 }
+
+export const WEDDING_DRAG_THRESHOLD_PX = 8;
+export const WEDDING_SNAP_THRESHOLD_PX = 6;
+export const WEDDING_BLOCK_SAFE_LIMIT = 0.25;
+
+export function clampWeddingBlockOffset(params: {
+  startX: number;
+  startY: number;
+  deltaX: number;
+  deltaY: number;
+  width: number;
+  height: number;
+  limitX?: number;
+  limitY?: number;
+}): { active: boolean; x: number; y: number; snapped: boolean } {
+  const {
+    startX,
+    startY,
+    deltaX,
+    deltaY,
+    width,
+    height,
+    limitX = WEDDING_BLOCK_SAFE_LIMIT,
+    limitY = WEDDING_BLOCK_SAFE_LIMIT,
+  } = params;
+  if (Math.hypot(deltaX, deltaY) < WEDDING_DRAG_THRESHOLD_PX || width <= 0 || height <= 0) {
+    return { active: false, x: startX, y: startY, snapped: false };
+  }
+  let x = Math.max(-limitX, Math.min(limitX, startX + deltaX / width));
+  const y = Math.max(-limitY, Math.min(limitY, startY + deltaY / height));
+  let snapped = false;
+  if (Math.abs(x * width) <= WEDDING_SNAP_THRESHOLD_PX) {
+    x = 0;
+    snapped = true;
+  }
+  return { active: true, x, y, snapped };
+}

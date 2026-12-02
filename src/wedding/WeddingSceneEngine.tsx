@@ -37,6 +37,7 @@ type WeddingSceneEngineProps = {
   ) => ReactNode;
   locale: InvitationLocale;
   forceSettled?: boolean;
+  speedMultiplier?: number;
 };
 
 export function WeddingSceneEngine({
@@ -52,7 +53,9 @@ export function WeddingSceneEngine({
   renderScene,
   locale,
   forceSettled = false,
+  speedMultiplier = 1,
 }: WeddingSceneEngineProps) {
+  const speed = speedMultiplier > 0 ? speedMultiplier : 1;
   const reduceMotion = Boolean(useReducedMotion());
   const audioRef = useRef<HTMLAudioElement>(null);
   const elapsedRef = useRef(reduceMotion || forceSettled ? timelineEnd : 0);
@@ -85,18 +88,18 @@ export function WeddingSceneEngine({
       setIsPlaying(false);
       return;
     }
-    const delay = nextCue - elapsedRef.current;
-    startedAtRef.current = performance.now() - elapsedRef.current;
+    const delay = Math.max(16, (nextCue - elapsedRef.current) / speed);
+    startedAtRef.current = performance.now() - elapsedRef.current / speed;
     const timer = window.setTimeout(() => {
       const position = Math.min(
         timelineEnd,
-        performance.now() - startedAtRef.current,
+        (performance.now() - startedAtRef.current) * speed,
       );
       setPosition(position);
       if (position >= timelineEnd) setIsPlaying(false);
     }, delay);
     return () => window.clearTimeout(timer);
-  }, [cueTimes, elapsed, isPlaying, reduceMotion, timelineEnd]);
+  }, [cueTimes, elapsed, isPlaying, reduceMotion, speed, timelineEnd]);
 
   useEffect(() => {
     const audio = audioRef.current;
@@ -133,12 +136,12 @@ export function WeddingSceneEngine({
     }
     if (isPlaying) {
       setPosition(
-        Math.min(timelineEnd, performance.now() - startedAtRef.current),
+        Math.min(timelineEnd, (performance.now() - startedAtRef.current) * speed),
       );
       setIsPlaying(false);
       setSettleScene(false);
     } else {
-      startedAtRef.current = performance.now() - elapsedRef.current;
+      startedAtRef.current = performance.now() - elapsedRef.current / speed;
       setSettleScene(false);
       setIsPlaying(true);
     }
