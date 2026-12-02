@@ -28,6 +28,7 @@ import {
 import {
   WeddingTemplateRegistry,
   clampGuestCount,
+  hasVisibleWeddingExtraNotes,
   normalizeWeddingRsvpDraft,
   floralThemes,
   sanitizeExternalUrl,
@@ -83,7 +84,7 @@ import { invitationT } from "../i18n/invitation";
 import { localeDirection, type InvitationLocale } from "../i18n/locale";
 import { useLocalDraftHistory } from "../app/useLocalDraftHistory";
 import { resolveEventLifecycleBadge } from "../app/lifecycleStatus";
-import { FloatingBlocksRail } from "../components/FloatingBlocksRail";
+import { CanvasSelectionBar } from "../components/CanvasSelectionBar";
 import { AddBlockModal } from "../components/AddBlockModal";
 import { PublishSheetModal } from "../components/PublishSheetModal";
 import { CustomBlockIcon } from "../components/CustomBlockIcon";
@@ -104,13 +105,15 @@ type WeddingRendererProps = {
   preview?: boolean;
   readOnly?: boolean;
   onSubmit: (response: WeddingRsvp) => void | Promise<void>;
-  selectedBlock?: WeddingTransformBlockId;
+  selectedBlock?: WeddingTransformBlockId | null;
   onSelectBlock?: (id: WeddingTransformBlockId) => void;
   onMoveBlock?: (id: WeddingTransformBlockId, x: number, y: number) => void;
   onMoveGlobal?: (x: number, y: number) => void;
   onUpdateBlockTransform?: (id: WeddingTransformBlockId, patch: Partial<BlockTransform>) => void;
   onAutoBalance?: () => void;
   onOpenDirectEdit?: (id: WeddingTransformBlockId) => void;
+  onEditEtiquette?: () => void;
+  getBlockLabel?: (id: WeddingTransformBlockId) => string;
   forceSettled?: boolean;
 };
 
@@ -154,6 +157,8 @@ export const WeddingInvitationRenderer = memo(function WeddingInvitationRenderer
   onUpdateBlockTransform,
   onAutoBalance,
   onOpenDirectEdit,
+  onEditEtiquette,
+  getBlockLabel,
   forceSettled,
 }: WeddingRendererProps) {
   const template =
@@ -166,6 +171,7 @@ export const WeddingInvitationRenderer = memo(function WeddingInvitationRenderer
   const layoutPreset = WeddingLayoutPresets[presentation.layoutPresetId];
   const motionPreset = WeddingMotionPresets[presentation.motionPresetId];
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [extraNotesOpen, setExtraNotesOpen] = useState(false);
   const [guestEnvelopeDismissed, setGuestEnvelopeDismissed] = useState(!event.enableEnvelopeOpener || preview);
   const coupleMonogram = resolveCoupleMonogram(event, event.invitationLocale);
   const theme = floralThemes[event.style.floralTheme] ?? floralThemes["neutral-ivory"];
@@ -239,11 +245,15 @@ export const WeddingInvitationRenderer = memo(function WeddingInvitationRenderer
             onUpdateBlockTransform={onUpdateBlockTransform}
             onAutoBalance={onAutoBalance}
             onOpenDirectEdit={onOpenDirectEdit}
+            onEditEtiquette={onEditEtiquette}
+            getBlockLabel={getBlockLabel}
             eventStyle={event.style}
             videoUrl={event.videoUrl || event.backgroundMediaUrl}
             etiquetteBadges={event.etiquetteBadges}
             venueMapUrl={event.mapUrl}
             customBlocks={event.customBlocks}
+            extraNotesLabel={event.extraNotesLabel}
+            onOpenExtraNotes={() => setExtraNotesOpen(true)}
           />
         )}
         overlay={
@@ -261,6 +271,16 @@ export const WeddingInvitationRenderer = memo(function WeddingInvitationRenderer
                     setDrawerOpen(false);
                   }
                 }}
+              />
+            )}
+            {extraNotesOpen && hasVisibleWeddingExtraNotes(event) && (
+              <WeddingExtraNotesSheet
+                locale={event.invitationLocale}
+                title={event.extraNotesLabel?.trim() || (event.invitationLocale === "ar" ? "ملاحظات إضافية" : "Extra Notes")}
+                boxes={(event.customBlocks ?? []).filter((b) => b.enabled)}
+                accentColor={event.style.accentColor || "#D4AF37"}
+                backgroundColor={event.style.backgroundColor || "#0C2D24"}
+                onClose={() => setExtraNotesOpen(false)}
               />
             )}
           </AnimatePresence>
@@ -299,11 +319,15 @@ function WeddingInvitationSceneRenderer({
   onUpdateBlockTransform,
   onAutoBalance,
   onOpenDirectEdit,
+  onEditEtiquette,
+  getBlockLabel,
   eventStyle,
   videoUrl,
   etiquetteBadges,
   venueMapUrl,
   customBlocks,
+  extraNotesLabel,
+  onOpenExtraNotes,
 }: {
   blocks: ReadonlyArray<WeddingSemanticBlock>;
   playback: {
@@ -322,18 +346,22 @@ function WeddingInvitationSceneRenderer({
   readOnly: boolean;
   locale: InvitationLocale;
   transforms: WeddingEventData["presentation"]["transforms"];
-  selectedBlock?: WeddingTransformBlockId;
+  selectedBlock?: WeddingTransformBlockId | null;
   onSelectBlock?: (id: WeddingTransformBlockId) => void;
   onMoveBlock?: (id: WeddingTransformBlockId, x: number, y: number) => void;
   onMoveGlobal?: (x: number, y: number) => void;
   onUpdateBlockTransform?: (id: WeddingTransformBlockId, patch: Partial<BlockTransform>) => void;
   onAutoBalance?: () => void;
   onOpenDirectEdit?: (id: WeddingTransformBlockId) => void;
+  onEditEtiquette?: () => void;
+  getBlockLabel?: (id: WeddingTransformBlockId) => string;
   eventStyle?: WeddingEventData["style"];
   videoUrl?: string;
   etiquetteBadges?: string[];
   venueMapUrl?: string;
   customBlocks?: WeddingEventData["customBlocks"];
+  extraNotesLabel?: string;
+  onOpenExtraNotes?: () => void;
 }) {
   const direction = localeDirection(locale);
   const artworkMode = visual.source === "uploaded-background" ? visual.fitMode : "template";
@@ -378,6 +406,7 @@ function WeddingInvitationSceneRenderer({
           onUpdateBlockTransform={onUpdateBlockTransform}
           onAutoBalance={onAutoBalance}
           onOpenDirectEdit={onOpenDirectEdit}
+          getBlockLabel={getBlockLabel}
           entranceStyle={eventStyle?.textEntranceStyle}
           entranceSpeed={eventStyle?.textEntranceSpeed}
           renderBlock={(block) => (
@@ -388,58 +417,13 @@ function WeddingInvitationSceneRenderer({
               locale={locale}
               etiquetteBadges={etiquetteBadges}
               venueMapUrl={venueMapUrl}
+              customBlocks={customBlocks}
+              extraNotesLabel={extraNotesLabel}
+              onEditEtiquette={onEditEtiquette}
+              onOpenExtraNotes={onOpenExtraNotes}
             />
           )}
         />
-        {customBlocks && customBlocks.some((b) => b.enabled) && (
-          <div className="relative z-20 mx-auto mt-3 mb-4 flex w-full max-w-md flex-col gap-2.5 px-4" data-testid="wedding-custom-blocks">
-            {customBlocks.filter((b) => b.enabled).map((box) => {
-              const safeUrl = box.actionUrl ? sanitizeExternalUrl(box.actionUrl) : null;
-              const styleClass =
-                box.boxStyle === "bordered"
-                  ? "bg-black/20 border-2"
-                  : box.boxStyle === "accent"
-                    ? "border"
-                    : box.boxStyle === "pill"
-                      ? "rounded-full px-6 py-3 border backdrop-blur-md bg-white/15"
-                      : "backdrop-blur-md bg-white/15 border border-white/25";
-              return (
-                <div
-                  key={box.id}
-                  className={`rounded-2xl p-3.5 text-white shadow-sm ${styleClass} ${
-                    box.align === "center" ? "text-center" : "text-start"
-                  }`}
-                  style={{
-                    borderColor:
-                      box.boxStyle === "bordered" || box.boxStyle === "accent" || box.boxStyle === "pill"
-                        ? eventStyle?.accentColor || "#D4AF37"
-                        : undefined,
-                    backgroundColor:
-                      box.boxStyle === "accent" ? `${eventStyle?.accentColor || "#D4AF37"}26` : undefined,
-                  }}
-                >
-                  <div className={`flex items-center gap-2 ${box.align === "center" ? "justify-center" : "justify-start"}`}>
-                    <CustomBlockIcon icon={box.icon} size={15} />
-                    <p className="text-xs font-bold">{box.title}</p>
-                  </div>
-                  {box.body && <p className="mt-1 whitespace-pre-line text-[11px] opacity-90">{box.body}</p>}
-                  {safeUrl && box.actionLabel && (
-                    <a
-                      href={safeUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="mt-2 inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-[11px] font-bold text-black"
-                      style={{ backgroundColor: eventStyle?.accentColor || "#D4AF37" }}
-                    >
-                      <span>{box.actionLabel}</span>
-                      <ExternalLink size={11} aria-hidden="true" />
-                    </a>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
       </div>
     </div>
   );
@@ -453,6 +437,9 @@ function WeddingSemanticBlockContent({
   etiquetteBadges,
   venueMapUrl,
   customBlocks,
+  extraNotesLabel,
+  onEditEtiquette,
+  onOpenExtraNotes,
 }: {
   block: WeddingSemanticBlock;
   onOpenRsvp: () => void;
@@ -461,6 +448,9 @@ function WeddingSemanticBlockContent({
   etiquetteBadges?: string[];
   venueMapUrl?: string;
   customBlocks?: WeddingEventData["customBlocks"];
+  extraNotesLabel?: string;
+  onEditEtiquette?: () => void;
+  onOpenExtraNotes?: () => void;
 }) {
   if (block.id === "opening")
     return (
@@ -485,6 +475,10 @@ function WeddingSemanticBlockContent({
       block.eventDay ||
       block.gregorianDate ||
       block.hijriDate;
+    const showReception = Boolean(
+      block.receptionTime &&
+      block.receptionTime.trim() !== (block.startTime ?? "").trim(),
+    );
     return (
       <div className="wedding-scene wedding-details">
         {hasDate && <div className="wedding-date-rule" />}
@@ -500,9 +494,9 @@ function WeddingSemanticBlockContent({
             {block.hijriDate && <span dir={localeDirection(locale)}>{block.hijriDate}</span>}
           </div>
         )}
-        {(block.receptionTime || block.dinnerTime) && (
+        {(showReception || block.dinnerTime) && (
           <div className="wedding-schedule">
-            {block.receptionTime && (
+            {showReception && (
               <span>
                 {invitationT(locale, "reception")} <b>{block.receptionTime}</b>
               </span>
@@ -518,21 +512,30 @@ function WeddingSemanticBlockContent({
     );
   }
   if (block.id === "venue") {
-    const safeBlockMapUrl = sanitizeExternalUrl(block.mapUrl);
     return (
       <div className="wedding-scene wedding-details">
         {block.venue && <p className="wedding-venue">{block.venue}</p>}
         {block.city && <p className="wedding-city">{block.city}</p>}
-        {safeBlockMapUrl && <a className="wedding-map" href={safeBlockMapUrl} target="_blank" rel="noreferrer"><MapPin size={13} /> {invitationT(locale, "viewLocation")}</a>}
       </div>
     );
   }
   const safeVenueMapUrl = sanitizeExternalUrl(venueMapUrl);
+  const showExtraNotes = hasVisibleWeddingExtraNotes({ customBlocks });
+  const resolvedExtraNotesLabel =
+    extraNotesLabel?.trim() || (locale === "ar" ? "ملاحظات إضافية" : "Extra Notes");
   return (
     <div className="wedding-scene wedding-rsvp-reveal">
-      {/* 1-Tap Saudi Wedding Etiquette Badges */}
+      {/* Separate Non-Overlapping Etiquette Tap Target */}
       {etiquetteBadges && etiquetteBadges.length > 0 && (
-        <div className="wedding-etiquette-pills" aria-label="ملاحظات الدعوة">
+        <div
+          className={`wedding-etiquette-pills ${onEditEtiquette ? "cursor-pointer" : ""}`}
+          aria-label="ملاحظات الدعوة"
+          data-testid="wedding-etiquette-pills"
+          onClick={onEditEtiquette ? (e) => {
+            e.stopPropagation();
+            onEditEtiquette();
+          } : undefined}
+        >
           {etiquetteBadges.map((badge, idx) => (
             <span key={idx} className="wedding-etiquette-pill">
               {badge}
@@ -543,17 +546,18 @@ function WeddingSemanticBlockContent({
 
       <p className="wedding-rsvp-guest">{invitationT(locale, "privateInvitation")} {block.guestName}</p>
 
-      {/* Functional In-Frame Action Bar: 📍 Location + ✓ Confirm Attendance */}
+      {/* Functional In-Frame Action Bar: 📍 Location + ✓ Confirm Attendance + Optional Extra Notes */}
       <div className="wedding-action-dock">
         {safeVenueMapUrl && (
           <a
             href={safeVenueMapUrl}
             target="_blank"
             rel="noreferrer"
+            onClick={(e) => e.stopPropagation()}
             className="wedding-action-btn wedding-action-btn--location"
             data-testid="button-wedding-location"
           >
-            <MapPin size={14} />
+            <MapPin size={14} className="shrink-0" />
             <span>{invitationT(locale, "viewLocation")}</span>
           </a>
         )}
@@ -562,11 +566,29 @@ function WeddingSemanticBlockContent({
           <button
             type="button"
             className="wedding-action-btn wedding-action-btn--rsvp wedding-rsvp-button"
-            onClick={onOpenRsvp}
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenRsvp();
+            }}
             data-testid="button-wedding-rsvp"
           >
-            <Check size={14} />
+            <Check size={14} className="shrink-0" />
             <span>{invitationT(locale, block.status === "pending" ? "confirmAttendance" : "editResponse")}</span>
+          </button>
+        )}
+
+        {showExtraNotes && onOpenExtraNotes && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenExtraNotes();
+            }}
+            data-testid="button-wedding-extra-notes"
+            className="wedding-action-btn wedding-action-btn--notes"
+          >
+            <Sparkles size={13} className="shrink-0" />
+            <span>{resolvedExtraNotesLabel}</span>
           </button>
         )}
       </div>
@@ -577,6 +599,102 @@ function WeddingSemanticBlockContent({
         </small>
       )}
     </div>
+  );
+}
+
+function WeddingExtraNotesSheet({
+  locale,
+  title,
+  boxes,
+  accentColor,
+  backgroundColor,
+  onClose,
+}: {
+  locale: InvitationLocale;
+  title: string;
+  boxes: NonNullable<WeddingEventData["customBlocks"]>;
+  accentColor: string;
+  backgroundColor: string;
+  onClose: () => void;
+}) {
+  const direction = localeDirection(locale);
+  return (
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/55 backdrop-blur-xs sm:items-center sm:p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
+      data-testid="wedding-extra-notes-sheet"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <motion.div
+        initial={{ y: 36, opacity: 0.9 }}
+        animate={{ y: 0, opacity: 1 }}
+        exit={{ y: 36, opacity: 0 }}
+        transition={{ type: "spring", bounce: 0, duration: 0.32 }}
+        dir={direction}
+        className="w-full max-w-md rounded-t-[28px] sm:rounded-[28px] border p-5 text-white shadow-2xl apple-safe-bottom max-h-[82dvh] overflow-y-auto"
+        style={{
+          backgroundColor: backgroundColor || "#0C2D24",
+          borderColor: `${accentColor || "#D4AF37"}55`,
+        }}
+      >
+        <div className="apple-sheet-handle mb-3 sm:hidden" style={{ backgroundColor: `${accentColor}66` }} />
+        <div className="flex items-center justify-between gap-3 pb-3 border-b border-white/10">
+          <h3 className="text-base font-bold" style={{ color: accentColor || "#D4AF37" }}>
+            {title}
+          </h3>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label={locale === "ar" ? "إغلاق" : "Close"}
+            className="apple-press flex h-9 w-9 items-center justify-center rounded-full bg-white/10 text-white hover:bg-white/20"
+          >
+            <X size={16} aria-hidden="true" />
+          </button>
+        </div>
+
+        <div className="mt-4 space-y-3">
+          {boxes.map((box) => {
+            const safeUrl = box.actionUrl ? sanitizeExternalUrl(box.actionUrl) : null;
+            return (
+              <div
+                key={box.id}
+                className={`rounded-2xl border p-4 bg-white/[0.07] ${box.align === "center" ? "text-center" : "text-start"}`}
+                style={{ borderColor: `${accentColor || "#D4AF37"}45` }}
+              >
+                <div className={`flex items-center gap-2 ${box.align === "center" ? "justify-center" : "justify-start"}`}>
+                  <CustomBlockIcon icon={box.icon} size={16} />
+                  <p className="text-sm font-bold text-white">{box.title}</p>
+                </div>
+                {box.body && (
+                  <p className="mt-1.5 whitespace-pre-line text-xs leading-relaxed text-white/85">
+                    {box.body}
+                  </p>
+                )}
+                {safeUrl && box.actionLabel && (
+                  <a
+                    href={safeUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="apple-press mt-3 inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-bold text-[#0C2D24]"
+                    style={{ backgroundColor: accentColor || "#D4AF37" }}
+                  >
+                    <span>{box.actionLabel}</span>
+                    <ExternalLink size={12} aria-hidden="true" />
+                  </a>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </motion.div>
+    </motion.div>
   );
 }
 
@@ -909,12 +1027,11 @@ export function WeddingStudio({
   const [activeTab, setActiveTab] = useState<WeddingEditorTab>("information");
   const [directTarget, setDirectTarget] = useState<WeddingDirectEditTarget>(null);
   const [isSheetOpen, setIsSheetOpen] = useState(false);
-  const [blocksRailOpen, setBlocksRailOpen] = useState(false);
   const [addBlockOpen, setAddBlockOpen] = useState(false);
   const [publishSheetOpen, setPublishSheetOpen] = useState(false);
   const [discardConfirmOpen, setDiscardConfirmOpen] = useState(false);
   const [isUpdatingLive, setIsUpdatingLive] = useState(false);
-  const [selectedBlock, setSelectedBlock] = useState<WeddingTransformBlockId>("principals");
+  const [selectedBlock, setSelectedBlock] = useState<WeddingTransformBlockId | null>(null);
   const [replayKey, setReplayKey] = useState(0);
   const [isSettled, setIsSettled] = useState(false);
   const [transientVisual, setTransientVisual] = useState<WeddingEventData["visual"] | null>(null);
@@ -937,7 +1054,39 @@ export function WeddingStudio({
     }
   };
 
+  const getBlockLabel = (id: WeddingTransformBlockId): string => {
+    if (isArabic) {
+      switch (id) {
+        case "principals": return "أسماء العروسين";
+        case "date-time": return "التاريخ والوقت";
+        case "venue": return "الموقع والقاعة";
+        case "opening": return "الافتتاحية";
+        case "hosts": return "أسماء الداعين";
+        case "occasion": return "نص الدعوة";
+        case "rsvp": return "تأكيد الحضور";
+      }
+    }
+    switch (id) {
+      case "principals": return "Couple Names";
+      case "date-time": return "Date & Time";
+      case "venue": return "Venue";
+      case "opening": return "Opening";
+      case "hosts": return "Hosts";
+      case "occasion": return "Invitation Text";
+      case "rsvp": return "RSVP";
+    }
+  };
+
   const coupleMonogram = resolveCoupleMonogram(event, locale);
+  const optionalWeddingBlocks = new Set<WeddingTransformBlockId>(["opening", "occasion", "hosts", "date-time", "venue"]);
+  const activeBlockTransform = selectedBlock ? (event.presentation.transforms.blocks[selectedBlock] ?? defaultWeddingTransform) : defaultWeddingTransform;
+  const themeSwatches = [
+    event.style.accentColor || "#D4AF37",
+    "#FAF6F0",
+    "#0D2E24",
+    "#1C1917",
+    "#D8A48F",
+  ].filter((v, i, a) => a.indexOf(v) === i);
 
   const dragRef = useRef<{
     pointerId: number;
@@ -1281,12 +1430,9 @@ export function WeddingStudio({
               const target = e.target as HTMLElement;
               if (
                 !target.closest(".wedding-custom-block") &&
-                !target.closest(".wedding-global-drag-handle") &&
-                !target.closest(".wedding-canvas-tools") &&
-                !target.closest(".wedding-floating-toolbar") &&
                 !target.closest(".wedding-position-surface")
               ) {
-                handleSelectArtwork();
+                setSelectedBlock(null);
               }
             }}
           >
@@ -1305,6 +1451,13 @@ export function WeddingStudio({
               onUpdateBlockTransform={updateBlockTransform}
               onAutoBalance={autoBalanceLayout}
               onOpenDirectEdit={handleOpenDirectEdit}
+              onEditEtiquette={() => {
+                setSelectedBlock(null);
+                setActiveTab("information");
+                setDirectTarget("etiquette");
+                setIsSheetOpen(true);
+              }}
+              getBlockLabel={getBlockLabel}
               forceSettled={isSettled}
             />
             {positioning && (
@@ -1324,63 +1477,92 @@ export function WeddingStudio({
         </div>
       </div>
 
-      {/* Bottom-Start Style Pill + Compact Replay */}
-      <div className="fixed bottom-4 start-4 z-30 flex items-center gap-2 apple-safe-bottom">
-        <button
-          type="button"
-          onClick={() => {
-            setActiveTab("design");
-            setDirectTarget(null);
-            setIsSheetOpen((open) => (activeTab === "design" ? !open : true));
+      {/* Calm Canvas Dock OR Morphing Contextual Selection Bar */}
+      {!selectedBlock ? (
+        <div
+          className="fixed bottom-[76px] sm:bottom-5 inset-x-3 mx-auto z-30 flex max-w-lg items-center justify-center gap-2 transition-all duration-180"
+          data-testid="wedding-calm-dock"
+        >
+          <div className="apple-glass flex items-center gap-1.5 rounded-[22px] p-1.5 shadow-xl border border-black/[0.08]">
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab("design");
+                setDirectTarget("style");
+                setIsSheetOpen(true);
+              }}
+              data-testid="button-wedding-style-pill"
+              className="apple-press apple-tap-target inline-flex items-center gap-1.5 rounded-2xl bg-[#0C2D24] px-3.5 py-2 text-xs font-bold text-white shadow-xs"
+            >
+              <Palette size={14} className="text-[#D4AF37]" aria-hidden="true" />
+              <span>{isArabic ? "المظهر والخلفية" : "Style & Background"}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab("information");
+                setDirectTarget("etiquette");
+                setIsSheetOpen(true);
+              }}
+              data-testid="button-wedding-etiquette-pill"
+              className="apple-press apple-tap-target inline-flex items-center gap-1.5 rounded-2xl bg-white/85 px-3 py-2 text-xs font-bold text-[#0C2D24] border border-black/[0.06]"
+            >
+              <span>{isArabic ? "عبارات التنبيه" : "Etiquette"}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab("more");
+                setDirectTarget("extra-notes");
+                setIsSheetOpen(true);
+              }}
+              data-testid="button-wedding-extra-notes-pill"
+              className="apple-press apple-tap-target inline-flex items-center gap-1.5 rounded-2xl bg-white/85 px-3 py-2 text-xs font-bold text-[#0C2D24] border border-black/[0.06]"
+            >
+              <span>
+                {customBlocks.length > 0
+                  ? `${isArabic ? "ملاحظات إضافية" : "Extra Notes"} · ${customBlocks.length}`
+                  : isArabic
+                    ? "+ ملاحظات إضافية"
+                    : "+ Extra Notes"}
+              </span>
+            </button>
+          </div>
+        </div>
+      ) : (
+        <CanvasSelectionBar
+          selectedLabel={getBlockLabel(selectedBlock)}
+          onEdit={() => handleOpenDirectEdit(selectedBlock)}
+          onScaleDown={() => {
+            const currentScale = activeBlockTransform.scale ?? 1;
+            const nextScale = Math.max(0.75, Math.round((currentScale - 0.08) * 100) / 100);
+            updateBlockTransform(selectedBlock, { scale: nextScale });
           }}
-          data-testid="button-wedding-style-pill"
-          className="apple-glass apple-press apple-tap-target inline-flex items-center gap-2 rounded-full px-4 py-2.5 text-xs font-bold text-[#0A2E23] shadow-lg"
-        >
-          <Palette size={15} className="text-[#8B7040]" aria-hidden="true" />
-          <span>{t("style")}</span>
-        </button>
-        <button
-          type="button"
-          onClick={handleReplay}
-          data-testid="button-replay-invitation"
-          aria-label={w("replay")}
-          className="apple-glass apple-press flex h-11 w-11 items-center justify-center rounded-full text-[#0A2E23] shadow-lg"
-          title={w("replay")}
-        >
-          <RotateCcw size={15} aria-hidden="true" />
-        </button>
-      </div>
-
-      {/* Signature Floating Rolling-Out Blocks Rail */}
-      <FloatingBlocksRail
-        open={blocksRailOpen}
-        onOpenChange={setBlocksRailOpen}
-        blocks={customBlocks.map((b) => ({
-          id: b.id,
-          title: b.title,
-          enabled: b.enabled,
-          icon: b.icon,
-        }))}
-        onToggleVisibility={handleToggleCustomBlock}
-        onMoveBlock={handleMoveCustomBlock}
-        onEditBlock={() => {
-          setActiveTab("information");
-          setDirectTarget("principals");
-          setIsSheetOpen(true);
-        }}
-        onAddBlock={() => setAddBlockOpen(true)}
-        dir={dir}
-        labels={{
-          blocks: t("blocksLabel"),
-          addBlock: t("addBlockLabel"),
-          close: t("closeMenu"),
-          moveUp: t("moveUp"),
-          moveDown: t("moveDown"),
-          show: isArabic ? "إظهار" : "Show",
-          hide: isArabic ? "إخفاء" : "Hide",
-          noBlocks: isArabic ? "لا توجد صناديق مضافة بعد" : "No custom blocks yet",
-        }}
-      />
+          onScaleUp={() => {
+            const currentScale = activeBlockTransform.scale ?? 1;
+            const nextScale = Math.min(1.35, Math.round((currentScale + 0.08) * 100) / 100);
+            updateBlockTransform(selectedBlock, { scale: nextScale });
+          }}
+          color={activeBlockTransform.color}
+          palette={themeSwatches}
+          onColorChange={(hex) => updateBlockTransform(selectedBlock, { color: hex })}
+          canHide={optionalWeddingBlocks.has(selectedBlock)}
+          hideLabel={isArabic ? "إخفاء" : "Hide"}
+          onHide={() => {
+            updateBlockTransform(selectedBlock, { hidden: true });
+            setSelectedBlock(null);
+          }}
+          onDone={() => setSelectedBlock(null)}
+          dir={dir}
+          labels={{
+            edit: isArabic ? "تعديل" : "Edit",
+            color: isArabic ? "اللون" : "Color",
+            done: isArabic ? "تم" : "Done",
+            shrink: isArabic ? "تصغير" : "Decrease size",
+            grow: isArabic ? "تكبير" : "Increase size",
+          }}
+        />
+      )}
 
       {/* + Add Block Modal (Presets + Custom Box) */}
       <AddBlockModal
@@ -1481,10 +1663,25 @@ export function WeddingStudio({
         }}
         onClose={handleCloseSheet}
         onReplay={handleReplay}
+        onPreviewIntro={() => {
+          handleCloseSheet();
+          if (event.enableEnvelopeOpener) {
+            setEnvelopeDismissed(false);
+            setReplayEnvelope(true);
+          } else {
+            handleReplay();
+          }
+        }}
         isSettled={isSettled}
         onToggleSettled={setIsSettled}
-        selectedBlock={selectedBlock}
+        selectedBlock={selectedBlock ?? "principals"}
         onSelectBlock={setSelectedBlock}
+        onOpenAddCustomBox={() => setAddBlockOpen(true)}
+        onToggleCustomBlock={handleToggleCustomBlock}
+        onMoveCustomBlock={handleMoveCustomBlock}
+        onDeleteCustomBlock={(id) =>
+          update({ customBlocks: customBlocks.filter((b) => b.id !== id) })
+        }
       />
 
       {/* True Full-Screen Guest Preview */}

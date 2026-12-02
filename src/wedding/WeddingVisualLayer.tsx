@@ -53,12 +53,16 @@ export function WeddingVisualLayer({
     artwork = (
       <>
         <div className="wedding-paper-texture" />
-        {templateId === "soft-floral-garden" && <FloralGardenFrame />}
-        {templateId === "pearl-arch" && (
-          <div className="wedding-pearl-frame"><i /><i /><span /></div>
-        )}
-        {templateId === "midnight-gold" && (
-          <div className="wedding-midnight-frame"><i /><i /><span /></div>
+        {!style?.hideDecorativeFrame && (
+          <>
+            {templateId === "soft-floral-garden" && <FloralGardenFrame />}
+            {templateId === "pearl-arch" && (
+              <div className="wedding-pearl-frame"><i /><i /><span /></div>
+            )}
+            {templateId === "midnight-gold" && (
+              <div className="wedding-midnight-frame"><i /><i /><span /></div>
+            )}
+          </>
         )}
       </>
     );

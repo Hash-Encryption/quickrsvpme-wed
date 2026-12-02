@@ -47,7 +47,7 @@ export function ProjectShell({ project, section, children }: { project: ProjectS
       {/* Desktop Sidebar */}
       <aside className="qr-sidebar">
         <div className="flex items-center justify-between gap-2">
-          <Link href="/" dir="ltr" className="focus-ring text-xl font-semibold tracking-[-.04em]">
+          <Link href="/dashboard" dir="ltr" className="focus-ring text-xl font-semibold tracking-[-.04em]">
             Quick<span className="text-[var(--qr-gold)]">RSVP</span>
           </Link>
         </div>

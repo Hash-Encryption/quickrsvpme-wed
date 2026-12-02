@@ -92,7 +92,7 @@ export function PartyPlannerPage({ initialDrafts, initialCommercial }: { initial
   return (
     <PageShell className="qr-has-bottom-nav">
       <MobileHeader
-        back={{ href: '/', label: t('backToProjects') }}
+        back={{ href: '/dashboard', label: t('myEvents') }}
         title={t('myPartiesTitle')}
         description={t('myPartiesSubtitle')}
         actions={<AppLanguageControl compact />}

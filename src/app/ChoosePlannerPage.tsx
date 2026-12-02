@@ -12,7 +12,7 @@ export function ChoosePlannerPage() {
     <PageShell className="qr-has-bottom-nav">
       <MobileHeader
         title={
-          <Link href="/" dir="ltr" className="qr-card-title text-xl font-semibold tracking-[-0.03em]">
+          <Link href="/dashboard" dir="ltr" className="qr-card-title text-xl font-semibold tracking-[-0.03em]">
             Quick<span className="qr-gold-text">RSVP</span>
           </Link>
         }

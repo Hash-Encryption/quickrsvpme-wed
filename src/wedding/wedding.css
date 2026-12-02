@@ -1433,12 +1433,20 @@
 .wedding-fine-tune .wedding-step-heading { margin-top: 20px; }
 .wedding-fields {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 13px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+  min-width: 0;
+  max-width: 100%;
+}
+@media (max-width: 480px) {
+  .wedding-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 .wedding-fields label {
   display: block;
   min-width: 0;
+  max-width: 100%;
 }
 .wedding-fields label.is-wide {
   grid-column: 1 / -1;
@@ -1455,6 +1463,9 @@
 .wedding-fields textarea,
 .wedding-fields select {
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
   min-height: 45px;
   border: 1.5px solid #d1c7b7;
   border-radius: 13px;
@@ -2303,6 +2314,7 @@
 .wedding-sheet-body {
   flex: 1;
   overflow-y: auto;
+  overflow-x: hidden;
   -webkit-overflow-scrolling: touch;
   padding-bottom: 80px;
 }
@@ -2405,14 +2417,15 @@
   box-shadow: 0 0 8px rgba(212, 175, 55, 0.6);
 }
 
-/* In-Frame Functional Action Dock (Location & RSVP) */
+/* In-Frame Functional Action Dock (Location & RSVP & Optional Extra Notes) */
 .wedding-action-dock {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: 10px;
+  gap: 8px;
   width: 100%;
-  margin-top: 6px;
+  margin-top: 8px;
   z-index: 10;
 }
 
@@ -2420,12 +2433,14 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  min-height: 44px;
-  padding: 10px 18px;
+  gap: 5px;
+  min-height: 40px;
+  padding: 8px 14px;
   border-radius: 999px;
-  font-size: clamp(12px, 1.6dvh, 14px);
+  font-size: clamp(11px, 1.45dvh, 13px);
   font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
   cursor: pointer;
   text-decoration: none;
   border: 1px solid rgba(212, 175, 55, 0.45);
@@ -2456,6 +2471,18 @@
   transform: translateY(-2px);
 }
 
+.wedding-action-btn--notes {
+  background: rgba(255, 255, 255, 0.14);
+  color: #FAF7F2;
+  border-color: rgba(212, 175, 55, 0.45);
+  backdrop-filter: blur(8px);
+}
+
+.wedding-action-btn--notes:hover {
+  background: rgba(255, 255, 255, 0.24);
+  transform: translateY(-2px);
+}
+
 .wedding-etiquette-pills {
   display: flex;
   flex-wrap: wrap;
@@ -2463,7 +2490,8 @@
   justify-content: center;
   gap: 6px;
   width: 100%;
-  margin-bottom: 6px;
+  margin-top: 4px;
+  margin-bottom: 8px;
 }
 
 .wedding-etiquette-pill {

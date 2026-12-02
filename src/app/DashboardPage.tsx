@@ -1,11 +1,11 @@
-import { ArrowRight, CalendarDays, Heart, History, LogOut, PartyPopper, Plus, Shield, UserRound } from 'lucide-react';
+import { CalendarDays, Heart, History, LogOut, PartyPopper, Plus, Shield, UserRound } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'wouter';
 
 import type { CommercialSummary } from './commercial';
 import { resolveEventLifecycleBadge } from './lifecycleStatus';
 import { buildProjectRoute, type ProjectSummary } from './projects';
-import { Button, EmptyState, MobileHeader, PageShell, StatusPill } from '@/components/customer-ui';
+import { Button, CustomerBottomNav, EmptyState, MobileHeader, PageShell, StatusPill } from '@/components/customer-ui';
 import { AppLanguageControl, useAppLocale } from '@/i18n/app-locale';
 
 const badgeLabelKeys = {
@@ -43,15 +43,16 @@ type Props = {
   degradedEvents?: boolean; onRefresh?: () => Promise<void>;
 };
 
-export function DashboardPage({ projects, drafts, account, commercial, product, onSignOut, onCreate, onRename, onArchive, onDelete, onDeleteDraft, degradedEvents, onRefresh }: Props) {
-  const { t, dir, locale } = useAppLocale();
-  const [type, setType] = useState<ProjectSummary['type']>(product ?? 'wedding');
-  const [title, setTitle] = useState('');
+export function DashboardPage({ projects, drafts, account, product, onSignOut, onRename, onArchive, onDelete, onDeleteDraft, degradedEvents, onRefresh }: Props) {
+  const { t, locale } = useAppLocale();
+  const [filter, setFilter] = useState<'all' | 'wedding' | 'party'>(product ?? 'all');
   const [names, setNames] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
-  const shownProjects = product ? projects.filter((item) => item.type === product) : projects;
-  const shownDrafts = product ? drafts.filter((item) => item.type === product) : drafts;
+  const weddingsCount = projects.filter((item) => item.type === 'wedding').length;
+  const partiesCount = projects.filter((item) => item.type === 'party').length;
+  const shownProjects = filter === 'all' ? projects : projects.filter((item) => item.type === filter);
+  const shownDrafts = filter === 'all' ? drafts : drafts.filter((item) => item.type === filter);
   const current = shownProjects.filter((item) => item.lifecycleStatus === 'planning' || item.lifecycleStatus === 'active');
   const history = shownProjects.filter((item) => item.lifecycleStatus !== 'planning' && item.lifecycleStatus !== 'active');
   const run = async (key: string, operation: Promise<void>) => { setBusy(key); setError(''); try { await operation; } catch (caught) { const message = caught instanceof Error ? caught.message : ''; if (/linked|published|event/i.test(message)) { setError(t('cannotDeletePublishedDraft')); } else { setError(t('operationFailed')); } } finally { setBusy(''); } };
@@ -136,9 +137,9 @@ export function DashboardPage({ projects, drafts, account, commercial, product, 
     );
 
   return (
-    <PageShell>
+    <PageShell className="qr-has-bottom-nav">
       <MobileHeader
-        title={<Link href="/" dir="ltr" className="qr-card-title">Quick<span className="qr-gold-text">RSVP</span></Link>}
+        title={<Link href="/dashboard" dir="ltr" className="qr-card-title">Quick<span className="qr-gold-text">RSVP</span></Link>}
         actions={
           <>
             <AppLanguageControl compact />
@@ -157,149 +158,88 @@ export function DashboardPage({ projects, drafts, account, commercial, product, 
         }
       />
       <main className="qr-container">
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <p className="text-xs font-bold uppercase tracking-[.16em] qr-gold-text">
-              {product ? t(product === 'wedding' ? 'weddingPlanner' : 'partyPlanner') : t('myEvents')}
-            </p>
-            <h1 className="mt-2 max-w-2xl qr-display apple-display-tracking">{t('manageEvents')}</h1>
-          </div>
+        {/* Compact Event-First Header */}
+        <div className="flex items-center justify-between gap-3">
+          <h1 className="text-2xl font-bold tracking-tight text-[var(--qr-primary)]">{t('myEvents')}</h1>
           <Link
-            href={product === 'wedding' ? '/planner/wedding/new' : product === 'party' ? '/planner/party/new' : '/create'}
+            href={filter === 'wedding' ? '/planner/wedding/new' : filter === 'party' ? '/planner/party/new' : '/create'}
             data-testid="dashboard-new-event"
-            className="qr-button qr-button--primary apple-press apple-tap-target inline-flex items-center gap-2"
+            className="qr-button qr-button--primary apple-press apple-tap-target inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold"
           >
-            <Plus size={18} aria-hidden="true" />
+            <Plus size={16} aria-hidden="true" />
             <span>{t('newEvent')}</span>
           </Link>
         </div>
-        <nav className="mt-7 grid gap-3 sm:grid-cols-3" aria-label={t('projects')}>
-          <Link href="/" aria-current={!product ? 'page' : undefined} className="qr-button qr-button--secondary">
-            {t('overallDashboard')}
-          </Link>
-          <Link href="/planner/wedding" aria-current={product === 'wedding' ? 'page' : undefined} className="qr-button qr-button--secondary">
-            {t('weddingPlanner')}
-          </Link>
-          <Link href="/planner/party" aria-current={product === 'party' ? 'page' : undefined} className="qr-button qr-button--secondary">
-            {t('partyPlanner')}
-          </Link>
-        </nav>
 
-        {/* User Account Summary Card */}
-        <section className="mt-5 qr-card">
-          <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex min-w-0 items-center gap-3">
-              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[var(--qr-primary)] text-[var(--qr-gold)]">
-                <UserRound size={19} aria-hidden="true" />
-              </span>
-              <div className="min-w-0">
-                <p className="text-xs font-semibold qr-gold-text">{t('account')}</p>
-                <p className="truncate font-semibold">{account.name}</p>
-                <p className="truncate text-xs text-[var(--qr-secondary)]" dir="ltr">{account.email}</p>
-              </div>
-            </div>
-            <div className="grid grid-cols-3 gap-2 text-center text-xs">
-              <span className="rounded-xl bg-[var(--qr-subtle)] px-3 py-2">
-                {t('weddings')}
-                <b className="mt-1 block">{projects.filter((p) => p.type === 'wedding').length}</b>
-              </span>
-              <span className="rounded-xl bg-[var(--qr-subtle)] px-3 py-2">
-                {t('partyEvents')}
-                <b className="mt-1 block">{projects.filter((p) => p.type === 'party').length}</b>
-              </span>
-              <span className="rounded-xl bg-[var(--qr-subtle)] px-3 py-2">
-                {t('events')}
-                <b className="mt-1 block">{account.eventCount}</b>
-              </span>
-            </div>
-          </div>
-        </section>
-
-        {/* Planner Overview Cards */}
-        <section className="mt-5 grid gap-4 md:grid-cols-2">
-          {(['wedding', 'party'] as const).filter((item) => !product || product === item).map((item) => {
-            const summary = commercial[item];
-            const productEvents = projects.filter((event) => event.type === item);
-            const upcoming = productEvents
-              .filter((event) => event.date && new Date(event.date).getTime() >= Date.now())
-              .sort((a, b) => a.date.localeCompare(b.date))[0];
+        {/* Apple Horizontal Segmented Control */}
+        <div
+          role="tablist"
+          aria-label={t('myEvents')}
+          className="mt-4 grid grid-cols-3 gap-1 rounded-2xl bg-black/[0.05] p-1 border border-black/[0.04]"
+          data-testid="dashboard-segmented-filter"
+        >
+          {(
+            [
+              { id: 'all', label: locale === 'ar' ? 'الكل' : 'All', count: projects.length },
+              { id: 'wedding', label: t('weddings'), count: weddingsCount },
+              { id: 'party', label: t('partyEvents'), count: partiesCount },
+            ] as const
+          ).map((seg) => {
+            const active = filter === seg.id;
             return (
-              <article key={item} className="qr-card qr-card--featured">
-                <p className="text-xs font-bold uppercase tracking-[.16em] text-[var(--qr-gold)]">
-                  {t(item === 'wedding' ? 'weddingPlanner' : 'partyPlanner')}
-                </p>
-                <div className="mt-5 grid grid-cols-3 gap-2 text-xs">
-                  <span>
-                    {t('draftsCount')}
-                    <b className="mt-1 block text-lg">{drafts.filter((draft) => draft.type === item).length}</b>
-                  </span>
-                  <span>
-                    {t('events')}
-                    <b className="mt-1 block text-lg">{productEvents.length}</b>
-                  </span>
-                  <span>
-                    {t('upcomingDate')}
-                    <b className="mt-1 block text-sm">{formatDate(upcoming?.date)}</b>
-                  </span>
-                </div>
-                {summary && (summary.limit !== null || summary.unlimited) ? (
-                  <div className="mt-5 grid grid-cols-3 gap-2 border-t border-white/15 pt-5 text-xs">
-                    <span>
-                      {t('eventsIncluded')}
-                      <b className="mt-1 block">{summary.unlimited ? t('unlimited') : summary.limit ?? '—'}</b>
-                    </span>
-                    <span>
-                      {t('used')}
-                      <b className="mt-1 block">{summary.used ?? '—'}</b>
-                    </span>
-                    <span>
-                      {t('available')}
-                      <b className="mt-1 block">{summary.unlimited ? t('unlimited') : summary.remaining ?? '—'}</b>
-                    </span>
-                  </div>
-                ) : null}
-                <Link href={`/planner/${item}`} className="mt-5 inline-flex min-h-11 items-center rounded-full border border-white/25 px-4 text-xs font-semibold">
-                  {t('openProject')}
-                </Link>
-              </article>
+              <button
+                key={seg.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                data-testid={`dashboard-filter-${seg.id}`}
+                onClick={() => setFilter(seg.id)}
+                className={`apple-press min-h-9 rounded-xl px-2 py-1.5 text-xs font-semibold transition-all duration-150 apple-tabular ${
+                  active
+                    ? 'bg-white text-[var(--qr-primary)] shadow-xs'
+                    : 'text-[var(--qr-secondary)] hover:text-[var(--qr-primary)]'
+                }`}
+              >
+                {seg.label} ({seg.count})
+              </button>
             );
           })}
-        </section>
-
-        {/* Quick Create Section */}
-        <section className={`mt-5 grid gap-3 qr-card ${product ? 'sm:grid-cols-[minmax(0,1fr)_auto]' : 'sm:grid-cols-[150px_minmax(0,1fr)_auto]'}`}>
-          {!product && (
-            <select aria-label={t('switchType')} value={type} onChange={(event) => setType(event.target.value as ProjectSummary['type'])} className="qr-field">
-              <option value="wedding">{t('wedding')}</option>
-              <option value="party">{t('party')}</option>
-            </select>
-          )}
-          <label className="qr-label">
-            <span className="sr-only">{t('operationName')}</span>
-            <input
-              value={title}
-              onChange={(event) => setTitle(event.target.value)}
-              placeholder={t((product ?? type) === 'wedding' ? 'newWedding' : 'newParty')}
-              className="qr-field"
-            />
-          </label>
-          <Button loading={busy === 'create'} disabled={!title.trim() || busy === 'create'} onClick={() => void run('create', onCreate(product ?? type, title.trim()).then(() => setTitle('')))}>
-            {t('startDraft')}
-          </Button>
-        </section>
+        </div>
 
         {error && <p className="qr-notice qr-notice--error mt-3" role="alert">{error}</p>}
 
-        {/* Standalone Drafts Section */}
-        <section className="mt-10" data-testid="section-dashboard-drafts">
-          <h2 className="qr-section-title">{t('draftInvitations')}</h2>
-          <p className="mt-2 text-sm text-[var(--qr-secondary)]">{t('draftInvitationsHelp')}</p>
-          {shownDrafts.length === 0 ? (
-            <div className="mt-4">
-              <EmptyState title={t('noDrafts')} />
-            </div>
-          ) : (
-            <div className="mt-4 grid gap-4 md:grid-cols-2">
+        {degradedEvents && (
+          <div className="mt-4 qr-notice qr-notice--warning flex items-center justify-between gap-3" role="status">
+            <span>{t('eventsLoadFailed')}</span>
+            {onRefresh && (
+              <button onClick={() => void onRefresh()} className="font-semibold underline text-xs">
+                {t('retry')}
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* Current Events Immediately Above the Fold */}
+        <section className="mt-4" data-testid="section-dashboard-active-events">
+          {eventCards(current, t('noActiveEvents'))}
+        </section>
+
+        {/* Historical Events (Only if any) */}
+        {history.length > 0 && (
+          <section className="mt-8">
+            <h2 className="flex items-center gap-2 qr-section-title">
+              <History size={18} aria-hidden="true" />
+              {t('eventHistory')}
+            </h2>
+            {eventCards(history, t('noHistoricalEvents'))}
+          </section>
+        )}
+
+        {/* Standalone Drafts (Only if any) */}
+        {shownDrafts.length > 0 && (
+          <section className="mt-8" data-testid="section-dashboard-drafts">
+            <h2 className="qr-section-title">{t('draftInvitations')}</h2>
+            <div className="mt-3 grid gap-4 md:grid-cols-2">
               {shownDrafts.map((draft) => {
                 const Icon = draft.type === 'wedding' ? Heart : PartyPopper;
                 return (
@@ -309,11 +249,11 @@ export function DashboardPage({ projects, drafts, account, commercial, product, 
                         <Icon className="qr-gold-text" size={20} aria-hidden="true" />
                         <StatusPill tone="neutral">{t('draft')}</StatusPill>
                       </div>
-                      <p className="mt-4 qr-caption qr-gold-text">{t(draft.type)}</p>
+                      <p className="mt-3 qr-caption qr-gold-text">{t(draft.type)}</p>
                       <h3 className="mt-1 qr-card-title break-words">{draft.name}</h3>
-                      <p className="mt-3 text-xs text-[var(--qr-secondary)]">{formatDate(draft.updatedAt)}</p>
+                      <p className="mt-2 text-xs text-[var(--qr-secondary)]">{formatDate(draft.updatedAt)}</p>
                     </div>
-                    <div className="mt-6 pt-4 border-t border-[var(--qr-divider)] flex items-center justify-between gap-2">
+                    <div className="mt-4 pt-3 border-t border-[var(--qr-divider)] flex items-center justify-between gap-2">
                       <Link
                         href={`/drafts/${draft.type}/${encodeURIComponent(draft.id)}`}
                         data-testid={`link-edit-draft-${draft.id}`}
@@ -326,6 +266,7 @@ export function DashboardPage({ projects, drafts, account, commercial, product, 
                           if (window.confirm(t('confirmDelete'))) void run(draft.id, onDeleteDraft(draft.id));
                         }}
                         className="qr-button qr-button--danger text-xs"
+                        disabled={busy === draft.id}
                       >
                         {t('delete')}
                       </button>
@@ -334,38 +275,10 @@ export function DashboardPage({ projects, drafts, account, commercial, product, 
                 );
               })}
             </div>
-          )}
-        </section>
-
-        {degradedEvents && (
-          <div className="mt-8 qr-notice qr-notice--warning flex items-center justify-between gap-3" role="status">
-            <span>{t('eventsLoadFailed')}</span>
-            {onRefresh && (
-              <button onClick={() => void onRefresh()} className="font-semibold underline text-xs">
-                {t('retry')}
-              </button>
-            )}
-          </div>
+          </section>
         )}
-
-        {/* Current Events */}
-        <section className="mt-10">
-          <h2 className="flex items-center gap-2 qr-section-title">
-            <CalendarDays size={20} aria-hidden="true" />
-            {t('activeEvents')}
-          </h2>
-          {eventCards(current, t('noActiveEvents'))}
-        </section>
-
-        {/* Historical Events */}
-        <section className="mt-10">
-          <h2 className="flex items-center gap-2 qr-section-title">
-            <History size={20} aria-hidden="true" />
-            {t('eventHistory')}
-          </h2>
-          {eventCards(history, t('noHistoricalEvents'))}
-        </section>
       </main>
+      <CustomerBottomNav active="home" />
     </PageShell>
   );
 }

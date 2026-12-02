@@ -285,7 +285,7 @@ export function QuickCreatePage({
   return (
     <PageShell>
       <MobileHeader
-        back={{ href: '/', label: t('projects') }}
+        back={{ href: '/dashboard', label: t('myEvents') }}
         title={isAr ? 'إنشاء دعوة سريعة' : 'Quick Create'}
         actions={<AppLanguageControl compact />}
       />

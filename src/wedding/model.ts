@@ -75,6 +75,14 @@ export const SAUDI_ETIQUETTE_OPTIONS = [
   "تتوفر خدمة صف السيارات (Valet)",
 ] as const;
 
+export const WEDDING_ETIQUETTE_PRESETS = [
+  { ar: "جنة الأطفال منازلهم", en: "No children (Children stay home)" },
+  { ar: "ممنوع التصوير منعاً باتاً", en: "Strictly no photography" },
+  { ar: "الدعوة خاصة ولا تقبل المرافقين", en: "Personal invite — no companions" },
+  { ar: "الدخول ببطاقة الباركود", en: "Entry with barcode pass" },
+  { ar: "حضوركم يشرفنا ويسعدنا", en: "Your presence honors us" },
+] as const;
+
 export type WeddingStyle = {
   backgroundColor: string;
   accentColor: string;
@@ -86,6 +94,7 @@ export type WeddingStyle = {
   breathingZoom?: boolean;            // Subtle slow cinematic Ken Burns zoom on background artwork
   textEntranceStyle?: 'royal-rise' | 'calligraphic-glow' | 'soft-fade' | 'instant';
   textEntranceSpeed?: 'slow' | 'normal' | 'fast';
+  hideDecorativeFrame?: boolean;
 };
 
 export type WeddingEventData = {
@@ -124,6 +133,7 @@ export type WeddingEventData = {
   rsvpCompanionLimit?: number;
   rsvpNotesEnabled?: boolean;
   rsvpConfirmationMessage?: string;
+  extraNotesLabel?: string;
   customBlocks?: Array<{
     id: string;
     enabled: boolean;
@@ -420,6 +430,10 @@ export function getWeddingPrincipalLines(
     return [event.familyNames || event.hostNames].filter(Boolean);
   if (variant === "custom") return [event.customWording].filter(Boolean);
   return [event.groomName, event.brideName].filter(Boolean);
+}
+
+export function hasVisibleWeddingExtraNotes(event: Pick<WeddingEventData, "customBlocks">): boolean {
+  return Array.isArray(event.customBlocks) && event.customBlocks.some((b) => b.enabled);
 }
 
 export function clampGuestCount(

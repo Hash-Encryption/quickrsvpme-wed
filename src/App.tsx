@@ -1362,8 +1362,14 @@ function ScrollToTop() {
 
 function HomeRoute() {
   const auth = useAuth();
-  if (auth.loading) return <LoadingPage />;
-  return auth.session ? <RequireAuth><ChoosePlannerPage /></RequireAuth> : <LandingPage />;
+  const [, setLocation] = useLocation();
+  useEffect(() => {
+    if (!auth.loading && auth.session) {
+      setLocation('/dashboard', { replace: true });
+    }
+  }, [auth.loading, auth.session, setLocation]);
+  if (auth.loading || auth.session) return <LoadingPage />;
+  return <LandingPage />;
 }
 
 function Router() {
@@ -1374,6 +1380,7 @@ function Router() {
         <Switch>
         <Route path="/auth" component={AuthPage} />
         <Route path="/pricing">{() => <LandingPage />}</Route>
+        <Route path="/welcome">{() => <LandingPage />}</Route>
         <Route path="/privacy">{() => <PrivacyPage />}</Route>
         <Route path="/terms">{() => <TermsPage />}</Route>
         <Route path="/design/wedding">{() => <WeddingStudioPage />}</Route>

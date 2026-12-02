@@ -24,6 +24,7 @@ import {
   deriveDayOfWeekFromGregorian,
   SAUDI_DAWAH_PRESETS,
   SAUDI_ETIQUETTE_OPTIONS,
+  WEDDING_ETIQUETTE_PRESETS,
   type ArabicFont,
   type FloralTheme,
   type WeddingEventData,
@@ -63,9 +64,13 @@ export type WeddingDirectEditTarget =
   | "hosts"
   | "opening"
   | "rsvp"
+  | "etiquette"
+  | "extra-notes"
   | "artwork"
   | "style"
   | null;
+
+type StyleSubTab = "templates" | "background" | "fonts-color" | "intro-audio";
 
 type WeddingContextualSheetProps = {
   isOpen: boolean;
@@ -75,10 +80,15 @@ type WeddingContextualSheetProps = {
   onUpdate: (patch: Partial<WeddingEventData>) => void;
   onClose: () => void;
   onReplay?: () => void;
+  onPreviewIntro?: () => void;
   isSettled?: boolean;
   onToggleSettled?: (settled: boolean) => void;
   selectedBlock?: WeddingTransformBlockId;
   onSelectBlock?: (id: WeddingTransformBlockId) => void;
+  onOpenAddCustomBox?: () => void;
+  onToggleCustomBlock?: (id: string) => void;
+  onMoveCustomBlock?: (id: string, direction: -1 | 1) => void;
+  onDeleteCustomBlock?: (id: string) => void;
 };
 
 function isStreamingMusicLink(url: string): boolean {
@@ -122,14 +132,21 @@ export function WeddingContextualSheet({
   onUpdate,
   onClose,
   onReplay,
+  onPreviewIntro,
   isSettled = false,
   onToggleSettled,
   selectedBlock = "principals",
   onSelectBlock,
+  onOpenAddCustomBox,
+  onToggleCustomBlock,
+  onMoveCustomBlock,
+  onDeleteCustomBlock,
 }: WeddingContextualSheetProps) {
   const { t, dir, locale } = useAppLocale();
   const w = (key: Parameters<typeof weddingBuilderT>[1]) => weddingBuilderT(locale, key);
   const contentDir = localeDirection(event.invitationLocale);
+  const [styleTab, setStyleTab] = useState<StyleSubTab>("templates");
+  const [customPhraseInput, setCustomPhraseInput] = useState("");
   const [showOptionalTiming, setShowOptionalTiming] = useState(
     Boolean(event.hijriDate || event.receptionTime || event.dinnerTime)
   );
@@ -259,8 +276,10 @@ export function WeddingContextualSheet({
   else if (directTarget === "occasion" || directTarget === "opening") sheetTitle = w("wordingSection");
   else if (directTarget === "hosts") sheetTitle = w("hostsSection");
   else if (directTarget === "rsvp") sheetTitle = w("rsvpSection");
+  else if (directTarget === "etiquette") sheetTitle = locale === "ar" ? "عبارات التنبيه" : "Etiquette & Phrases";
+  else if (directTarget === "extra-notes") sheetTitle = locale === "ar" ? "ملاحظات إضافية" : "Extra Notes";
   else if (directTarget === "artwork") sheetTitle = w("artwork");
-  else if (directTarget === "style") sheetTitle = w("moreOptions");
+  else if (directTarget === "style") sheetTitle = locale === "ar" ? "المظهر والخلفية" : "Style & Background";
 
   return (
     <div
@@ -578,37 +597,112 @@ export function WeddingContextualSheet({
                 </div>
 
                 {/* 1-Tap Saudi Wedding Etiquette Badges */}
-                <div className="mb-3 pt-2 border-t border-[#D4AF37]/20">
-                  <span className="block text-[11px] font-bold text-[#8B7040] mb-1.5">
-                    🏷️ {locale === 'ar' ? 'ملاحظات الدعوة (تظهر في أسفل بطاقة الزفاف)' : 'Wedding Etiquette Badges (Bottom Micro-Pills)'}
-                  </span>
-                  <div className="flex flex-wrap gap-1.5">
-                    {SAUDI_ETIQUETTE_OPTIONS.map((badge) => {
-                      const active = (event.etiquetteBadges || []).includes(badge);
-                      return (
+                {(!directTarget || directTarget === "occasion") && (
+                  <div className="mb-3 pt-2 border-t border-[#D4AF37]/20 space-y-3" data-testid="wedding-etiquette-editor">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="block text-[11px] font-bold text-[#8B7040]">
+                        {locale === "ar" ? "عبارات التنبيه وملاحظات الدعوة" : "Wedding Etiquette & Phrases"}
+                      </span>
+                      {(event.etiquetteBadges ?? []).length > 0 && (
                         <button
-                          key={badge}
                           type="button"
-                          onClick={() => {
-                            const current = event.etiquetteBadges || [];
-                            const next = active
-                              ? current.filter((b) => b !== badge)
-                              : [...current, badge];
-                            onUpdate({ etiquetteBadges: next });
-                          }}
-                          className={`rounded-full px-2.5 py-1 text-[11px] font-semibold border transition flex items-center gap-1 ${
-                            active
-                              ? 'bg-[#0C2D24] text-[#D4AF37] border-[#D4AF37]'
-                              : 'bg-white/80 text-[#0C2D24] border-[#D4AF37]/40 hover:bg-[#D4AF37]/15'
-                          }`}
+                          onClick={() => onUpdate({ etiquetteBadges: [] })}
+                          data-testid="button-etiquette-hide-all"
+                          className="text-[11px] font-bold text-[#8c302b] hover:underline"
                         >
-                          {active && <Check size={11} />}
-                          <span>{badge}</span>
+                          {locale === "ar" ? "إخفاء الكل" : "Hide All"}
                         </button>
-                      );
-                    })}
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap gap-1.5">
+                      {WEDDING_ETIQUETTE_PRESETS.map((preset) => {
+                        const active = (event.etiquetteBadges || []).includes(preset.ar);
+                        return (
+                          <button
+                            key={preset.ar}
+                            type="button"
+                            data-testid={`etiquette-preset-${preset.ar}`}
+                            onClick={() => {
+                              const current = event.etiquetteBadges || [];
+                              const next = active
+                                ? current.filter((b) => b !== preset.ar)
+                                : [...current, preset.ar];
+                              onUpdate({ etiquetteBadges: next });
+                            }}
+                            className={`rounded-full px-2.5 py-1 text-[11px] font-semibold border transition flex items-center gap-1 ${
+                              active
+                                ? "bg-[#0C2D24] text-[#D4AF37] border-[#D4AF37]"
+                                : "bg-white/80 text-[#0C2D24] border-[#D4AF37]/40 hover:bg-[#D4AF37]/15"
+                            }`}
+                          >
+                            {active && <Check size={11} />}
+                            <span>{locale === "ar" ? preset.ar : `${preset.en} (${preset.ar})`}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {/* Active Phrases Inline Edit + Delete */}
+                    {(event.etiquetteBadges ?? []).length > 0 && (
+                      <div className="space-y-2">
+                        {(event.etiquetteBadges ?? []).map((phrase, idx) => (
+                          <div key={idx} className="flex items-center gap-2">
+                            <input
+                              type="text"
+                              value={phrase}
+                              data-testid={`input-etiquette-phrase-${idx}`}
+                              onChange={(e) => {
+                                const next = [...(event.etiquetteBadges ?? [])];
+                                next[idx] = e.target.value;
+                                onUpdate({ etiquetteBadges: next });
+                              }}
+                              className="w-full min-w-0 max-w-full box-border rounded-xl border border-[#d1c7b7] bg-white px-3 py-2 text-xs text-[#17251f]"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const next = (event.etiquetteBadges ?? []).filter((_, i) => i !== idx);
+                                onUpdate({ etiquetteBadges: next });
+                              }}
+                              data-testid={`button-remove-etiquette-${idx}`}
+                              aria-label={locale === "ar" ? "حذف العبارة" : "Remove phrase"}
+                              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-black/10 bg-white text-[#8c302b] hover:bg-[#8c302b]/10"
+                            >
+                              <X size={14} aria-hidden="true" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Add Custom Phrase */}
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        value={customPhraseInput}
+                        onChange={(e) => setCustomPhraseInput(e.target.value)}
+                        placeholder={locale === "ar" ? "أضف عبارة مخصصة..." : "Add custom phrase..."}
+                        data-testid="input-custom-etiquette"
+                        className="w-full min-w-0 max-w-full box-border rounded-xl border border-[#d1c7b7] bg-white px-3 py-2 text-xs text-[#17251f]"
+                      />
+                      <button
+                        type="button"
+                        disabled={!customPhraseInput.trim()}
+                        data-testid="button-add-custom-etiquette"
+                        onClick={() => {
+                          const trimmed = customPhraseInput.trim();
+                          if (!trimmed) return;
+                          onUpdate({ etiquetteBadges: [...(event.etiquetteBadges ?? []), trimmed] });
+                          setCustomPhraseInput("");
+                        }}
+                        className="shrink-0 rounded-xl bg-[#0C2D24] px-3.5 py-2 text-xs font-bold text-white disabled:opacity-40"
+                      >
+                        {locale === "ar" ? "إضافة" : "Add"}
+                      </button>
+                    </div>
                   </div>
-                </div>
+                )}
 
                 <div className="wedding-fields mt-2" dir={contentDir}>
                   <label className="is-wide">
@@ -647,11 +741,111 @@ export function WeddingContextualSheet({
               </fieldset>
             )}
 
+            {/* Focused Etiquette Sheet when opened directly */}
+            {directTarget === "etiquette" && (
+              <fieldset className="rounded-2xl border border-[#D4AF37]/30 bg-white/70 p-4 shadow-2xs space-y-3" data-testid="wedding-etiquette-sheet-fieldset">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-[#0C2D24]">
+                    {locale === "ar" ? "عبارات التنبيه وملاحظات الدعوة" : "Wedding Etiquette & Phrases"}
+                  </span>
+                  {(event.etiquetteBadges ?? []).length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => onUpdate({ etiquetteBadges: [] })}
+                      className="text-xs font-bold text-[#8c302b] hover:underline"
+                    >
+                      {locale === "ar" ? "إخفاء الكل" : "Hide All"}
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap gap-1.5">
+                  {WEDDING_ETIQUETTE_PRESETS.map((preset) => {
+                    const active = (event.etiquetteBadges || []).includes(preset.ar);
+                    return (
+                      <button
+                        key={preset.ar}
+                        type="button"
+                        onClick={() => {
+                          const current = event.etiquetteBadges || [];
+                          const next = active
+                            ? current.filter((b) => b !== preset.ar)
+                            : [...current, preset.ar];
+                          onUpdate({ etiquetteBadges: next });
+                        }}
+                        className={`rounded-full px-2.5 py-1.5 text-[11px] font-semibold border transition flex items-center gap-1 ${
+                          active
+                            ? "bg-[#0C2D24] text-[#D4AF37] border-[#D4AF37]"
+                            : "bg-white text-[#0C2D24] border-[#D4AF37]/40 hover:bg-[#D4AF37]/15"
+                        }`}
+                      >
+                        {active && <Check size={11} />}
+                        <span>{locale === "ar" ? preset.ar : `${preset.en} (${preset.ar})`}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {(event.etiquetteBadges ?? []).length > 0 && (
+                  <div className="space-y-2 pt-2 border-t border-[#D4AF37]/15">
+                    {(event.etiquetteBadges ?? []).map((phrase, idx) => (
+                      <div key={idx} className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          value={phrase}
+                          onChange={(e) => {
+                            const next = [...(event.etiquetteBadges ?? [])];
+                            next[idx] = e.target.value;
+                            onUpdate({ etiquetteBadges: next });
+                          }}
+                          className="w-full min-w-0 max-w-full box-border rounded-xl border border-[#d1c7b7] bg-white px-3 py-2 text-xs text-[#17251f]"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = (event.etiquetteBadges ?? []).filter((_, i) => i !== idx);
+                            onUpdate({ etiquetteBadges: next });
+                          }}
+                          aria-label={locale === "ar" ? "حذف العبارة" : "Remove phrase"}
+                          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-black/10 bg-white text-[#8c302b]"
+                        >
+                          <X size={14} aria-hidden="true" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div className="flex items-center gap-2 pt-1">
+                  <input
+                    type="text"
+                    value={customPhraseInput}
+                    onChange={(e) => setCustomPhraseInput(e.target.value)}
+                    placeholder={locale === "ar" ? "أضف عبارة مخصصة..." : "Add custom phrase..."}
+                    className="w-full min-w-0 max-w-full box-border rounded-xl border border-[#d1c7b7] bg-white px-3 py-2 text-xs text-[#17251f]"
+                  />
+                  <button
+                    type="button"
+                    disabled={!customPhraseInput.trim()}
+                    onClick={() => {
+                      const trimmed = customPhraseInput.trim();
+                      if (!trimmed) return;
+                      onUpdate({ etiquetteBadges: [...(event.etiquetteBadges ?? []), trimmed] });
+                      setCustomPhraseInput("");
+                    }}
+                    className="shrink-0 rounded-xl bg-[#0C2D24] px-3.5 py-2 text-xs font-bold text-white disabled:opacity-40"
+                  >
+                    {locale === "ar" ? "إضافة" : "Add"}
+                  </button>
+                </div>
+              </fieldset>
+            )}
+
             {/* RSVP Rules */}
             {(!directTarget || directTarget === "rsvp") && (
-              <fieldset className="rounded-2xl border border-[#D4AF37]/30 bg-white/70 p-4 shadow-2xs">
+              <fieldset className="rounded-2xl border border-[#D4AF37]/30 bg-white/70 p-4 shadow-2xs min-w-0 max-w-full">
                 <legend className="px-2 text-xs font-bold text-[#0C2D24]">{t("rsvpRules")}</legend>
-                <div className="wedding-fields mt-2 space-y-3" dir={contentDir}>
+                <div className="wedding-fields mt-2" dir={contentDir}>
                   <label className="is-wide">
                     <span>{w("deadline")}</span>
                     <input
@@ -670,12 +864,13 @@ export function WeddingContextualSheet({
                       onChange={(e) => onUpdate({ rsvpCompanionLimit: Math.max(0, Math.min(10, Number(e.target.value) || 0)) })}
                     />
                   </label>
-                  <label className="flex items-center justify-between gap-3 rounded-xl border border-black/10 bg-white px-3 py-2 text-xs font-semibold text-[#0C2D24]">
+                  <label className="is-wide flex items-center justify-between gap-3 rounded-xl border border-black/10 bg-white px-3 py-2 text-xs font-semibold text-[#0C2D24]">
                     <span>{locale === "ar" ? "السماح بملاحظات الضيوف" : "Allow guest notes"}</span>
                     <input
                       type="checkbox"
                       checked={event.rsvpNotesEnabled !== false}
                       onChange={(e) => onUpdate({ rsvpNotesEnabled: e.target.checked })}
+                      className="h-4 w-4 shrink-0"
                     />
                   </label>
                   <label className="is-wide">
@@ -692,37 +887,79 @@ export function WeddingContextualSheet({
           </div>
         )}
 
-        {/* ======================= TAB: DESIGN OR ARTWORK DIRECT EDIT ======================= */}
+        {/* ======================= TAB: DESIGN / 4-TAB STYLE & BACKGROUND ======================= */}
         {(activeTab === "design" || directTarget === "artwork" || directTarget === "style") && (
-          <div className="space-y-6">
-            {/* 1. Template Picker */}
-            <div>
-              <h3 className="text-xs font-bold uppercase tracking-wider text-[#8B7040] mb-3">
-                {w("chooseTemplate")}
-              </h3>
-              <div className="wedding-template-list">
-                {Object.values(WeddingTemplateRegistry).map((tmpl) => (
+          <div className="space-y-5">
+            {/* 4-Tab Apple Segmented Control */}
+            <div
+              role="tablist"
+              aria-label={locale === "ar" ? "المظهر والخلفية" : "Style & Background"}
+              className="grid grid-cols-4 gap-1 rounded-2xl bg-black/[0.05] p-1 border border-black/[0.04]"
+              data-testid="style-sheet-tabs"
+            >
+              {(
+                [
+                  { id: "templates", labelAr: "القوالب", labelEn: "Templates" },
+                  { id: "background", labelAr: "الخلفية", labelEn: "Background" },
+                  { id: "fonts-color", labelAr: "الخط والألوان", labelEn: "Fonts & Color" },
+                  { id: "intro-audio", labelAr: "المقدمة والصوت", labelEn: "Intro & Audio" },
+                ] as const
+              ).map((tab) => {
+                const active = styleTab === tab.id;
+                return (
                   <button
-                    key={tmpl.id}
+                    key={tab.id}
                     type="button"
-                    className={!uploaded && event.templateId === tmpl.id ? "is-selected" : ""}
-                    onClick={() => selectTemplate(tmpl.id as WeddingVisualTemplateId)}
-                    aria-pressed={!uploaded && event.templateId === tmpl.id}
+                    role="tab"
+                    aria-selected={active}
+                    data-testid={`style-tab-${tab.id}`}
+                    onClick={() => setStyleTab(tab.id)}
+                    className={`apple-press min-h-9 rounded-xl px-1.5 py-1.5 text-[11px] font-bold transition ${
+                      active
+                        ? "bg-white text-[#0C2D24] shadow-xs"
+                        : "text-[#5A6560] hover:text-[#0C2D24]"
+                    }`}
                   >
-                    <span className={`wedding-template-swatch wedding-template-swatch--${tmpl.id}`}>
-                      <i />
-                      <i />
-                      <i />
-                    </span>
-                    <span>
-                      <b>{locale === "ar" ? tmpl.nameAr : tmpl.name}</b>
-                      <small>{locale === "ar" ? tmpl.name : tmpl.nameAr} · {w("readyTemplate")}</small>
-                    </span>
-                    {!uploaded && event.templateId === tmpl.id && <Check size={16} />}
+                    {locale === "ar" ? tab.labelAr : tab.labelEn}
                   </button>
-                ))}
+                );
+              })}
+            </div>
 
-                {/* Upload Background Card */}
+            {/* 1. Templates Tab */}
+            {styleTab === "templates" && (
+              <div>
+                <h3 className="text-xs font-bold uppercase tracking-wider text-[#8B7040] mb-3">
+                  {w("chooseTemplate")}
+                </h3>
+                <div className="wedding-template-list">
+                  {Object.values(WeddingTemplateRegistry).map((tmpl) => (
+                    <button
+                      key={tmpl.id}
+                      type="button"
+                      className={!uploaded && event.templateId === tmpl.id ? "is-selected" : ""}
+                      onClick={() => selectTemplate(tmpl.id as WeddingVisualTemplateId)}
+                      aria-pressed={!uploaded && event.templateId === tmpl.id}
+                    >
+                      <span className={`wedding-template-swatch wedding-template-swatch--${tmpl.id}`}>
+                        <i />
+                        <i />
+                        <i />
+                      </span>
+                      <span>
+                        <b>{locale === "ar" ? tmpl.nameAr : tmpl.name}</b>
+                        <small>{locale === "ar" ? tmpl.name : tmpl.nameAr} · {w("readyTemplate")}</small>
+                      </span>
+                      {!uploaded && event.templateId === tmpl.id && <Check size={16} />}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* 2. Background Tab */}
+            {styleTab === "background" && (
+              <div className="space-y-4">
                 <label
                   className={`wedding-upload-card cursor-pointer select-none relative ${uploaded ? "is-selected" : ""} ${uploading ? "opacity-60 pointer-events-none" : ""}`}
                   data-testid="upload-background-card"
@@ -759,564 +996,338 @@ export function WeddingContextualSheet({
                   </span>
                   {uploaded && <Check aria-hidden="true" size={16} />}
                 </label>
-              </div>
 
-              {uploadError && <p className="wedding-upload-error mt-2" role="alert">{uploadError}</p>}
+                {uploadError && <p className="wedding-upload-error mt-2" role="alert">{uploadError}</p>}
 
-              {uploaded && (
-                <button
-                  type="button"
-                  className="wedding-remove-background mt-3 text-xs text-[#8c302b] flex items-center gap-1.5 font-semibold hover:underline"
-                  onClick={() => onUpdate({ visual: { source: "template" } })}
-                >
-                  <Trash2 size={14} aria-hidden="true" /> {w("removeBackground")}
-                </button>
-              )}
-            </div>
-
-            {/* 2. Custom Background Controls (Fit / Fill / Zoom / Position / Safe Zone) */}
-            {uploaded && visual.source === "uploaded-background" && (
-              <section className="wedding-artwork-controls rounded-2xl border border-[#D4AF37]/35 bg-white/80 p-4 shadow-2xs">
-                <div className="wedding-control-heading mb-3">
-                  <h4 className="text-sm font-bold text-[#0C2D24]">{w("positionArtwork")}</h4>
-                  <p className="text-xs text-[#756F66]">{w("positionHelp")}</p>
-                </div>
-
-                <div className="wedding-fit-options" role="group" aria-label={w("artworkDisplay")}>
-                  {(["fit", "fill"] as const).map((fitMode) => (
-                    <button
-                      key={fitMode}
-                      type="button"
-                      className={visual.fitMode === fitMode ? "is-selected" : ""}
-                      aria-pressed={visual.fitMode === fitMode}
-                      onClick={() =>
-                        updateVisual({
-                          fitMode,
-                          backgroundZoom: fitMode === "fit" ? 1 : visual.backgroundZoom,
-                        })
-                      }
-                    >
-                      {w(fitMode)}
-                    </button>
-                  ))}
-                </div>
-
-                <p className="wedding-fit-help mt-2 text-xs text-[#756F66]">
-                  {w(visual.fitMode === "fit" ? "fitHelp" : "fillHelp")}
-                </p>
-
-                {visual.fitMode === "fill" && (
-                  <div className="mt-4 pt-3 border-t border-[#D4AF37]/20 space-y-3">
-                    <label className="wedding-zoom-control">
-                      <span>{w("zoom")}</span>
-                      <input
-                        type="range"
-                        min="1"
-                        max="2"
-                        step="0.05"
-                        value={visual.backgroundZoom}
-                        onChange={(e) => updateVisual({ backgroundZoom: Number(e.target.value) })}
-                      />
-                      <output>{Math.round(visual.backgroundZoom * 100)}%</output>
-                    </label>
-
-                    <div className="wedding-nudge-controls" aria-label={w("positionFallback")}>
-                      <button type="button" onClick={() => nudgeArtwork(0, -0.05)} aria-label={w("moveUp")}>
-                        <ArrowUp size={16} />
-                      </button>
-                      <button type="button" onClick={() => nudgeArtwork(-0.05, 0)} aria-label={w("moveLeft")}>
-                        <ArrowLeft size={16} />
-                      </button>
-                      <button
-                        type="button"
-                        className="is-center"
-                        onClick={() =>
-                          updateVisual({
-                            backgroundPosition: { x: 0.5, y: 0.5 },
-                            focalPoint: { x: 0.5, y: 0.5 },
-                          })
-                        }
-                      >
-                        {w("centerArtwork")}
-                      </button>
-                      <button type="button" onClick={() => nudgeArtwork(0.05, 0)} aria-label={w("moveRight")}>
-                        <ArrowRight size={16} />
-                      </button>
-                      <button type="button" onClick={() => nudgeArtwork(0, 0.05)} aria-label={w("moveDown")}>
-                        <ArrowDown size={16} />
-                      </button>
-                    </div>
-                  </div>
+                {uploaded && (
+                  <button
+                    type="button"
+                    className="wedding-remove-background mt-1 text-xs text-[#8c302b] flex items-center gap-1.5 font-semibold hover:underline"
+                    onClick={() => onUpdate({ visual: { source: "template" } })}
+                  >
+                    <Trash2 size={14} aria-hidden="true" /> {w("removeBackground")}
+                  </button>
                 )}
 
-                {/* Safe Text Zone (Conservative Auto/Top/Center/Bottom) */}
-                <div className="mt-4 pt-3 border-t border-[#D4AF37]/20">
-                  <span className="block text-xs font-bold text-[#0C2D24] mb-2">{w("safeZone")}</span>
-                  <div className="grid grid-cols-4 gap-1.5" role="group" aria-label={w("safeZone")}>
-                    {(["auto", "top", "center", "bottom"] as const).map((sz) => (
-                      <button
-                        key={sz}
-                        type="button"
-                        className={`min-h-9 rounded-xl border text-xs font-semibold ${
-                          event.presentation.safeZone === sz
-                            ? "bg-[#0C2D24] text-white border-[#0C2D24]"
-                            : "bg-[#FFFDF9] text-[#615a53] border-[#d8cec1]"
-                        }`}
-                        aria-pressed={event.presentation.safeZone === sz}
-                        onClick={() => updatePresentation({ safeZone: sz })}
-                      >
-                        {w(sz)}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </section>
-            )}
-
-            {/* 3. Style: Colors and Fonts */}
-            <section className="rounded-2xl border border-[#D4AF37]/30 bg-white/70 p-4 shadow-2xs space-y-4">
-              <h4 className="text-xs font-bold uppercase tracking-wider text-[#8B7040]">
-                {w("moreOptions")}
-              </h4>
-
-              {/* Background Color swatches (when template) */}
-              {!uploaded && customization.backgrounds.length > 0 && (
-                <div>
-                  <span className="block text-xs font-semibold text-[#68615a] mb-2">{w("background")}</span>
-                  <div className="wedding-color-options">
-                    {customization.backgrounds.map((color) => (
-                      <button
-                        key={color}
-                        type="button"
-                        style={{ backgroundColor: color }}
-                        className={event.style.backgroundColor === color ? "is-selected" : ""}
-                        onClick={() => updateStyle({ backgroundColor: color })}
-                        aria-label={`${w("background")} ${color}`}
-                        aria-pressed={event.style.backgroundColor === color}
-                      />
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {/* Accent Color swatches (when template) */}
-              {!uploaded && customization.accents.length > 0 && (
-                <div>
-                  <span className="block text-xs font-semibold text-[#68615a] mb-2">{w("headingColor")}</span>
-                  <div className="wedding-color-options">
-                    {customization.accents.map((color) => (
-                      <button
-                        key={color}
-                        type="button"
-                        style={{ backgroundColor: color }}
-                        className={event.style.accentColor === color ? "is-selected" : ""}
-                        onClick={() => updateStyle({ accentColor: color })}
-                        aria-label={`${w("headingColor")} ${color}`}
-                        aria-pressed={event.style.accentColor === color}
-                      />
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {/* Floral theme (if template has floral themes) */}
-              {!uploaded && customization.floralThemes.length > 0 && (
-                <div>
-                  <label className="text-xs font-semibold text-[#68615a] block mb-1">
-                    {w("flowers")}
+                {/* 9:16 Video Background URL */}
+                <div className="rounded-2xl border border-[#D4AF37]/30 bg-white/70 p-4 space-y-2">
+                  <label className="block text-xs font-bold text-[#0C2D24]">
+                    {locale === "ar" ? "رابط فيديو الخلفية (MP4 / 9:16)" : "9:16 Background Video URL (MP4)"}
+                    <input
+                      type="url"
+                      dir="ltr"
+                      value={event.videoUrl ?? ""}
+                      onChange={(e) => onUpdate({ videoUrl: e.target.value })}
+                      placeholder="https://.../wedding-bg.mp4"
+                      className="mt-1.5 w-full min-w-0 max-w-full box-border rounded-xl border border-[#d1c7b7] bg-white px-3 py-2 text-xs text-[#17251f]"
+                    />
                   </label>
-                  <select
-                    value={event.style.floralTheme}
-                    onChange={(e) => updateStyle({ floralTheme: e.target.value as FloralTheme })}
-                    className="qr-field-inline min-h-11 w-full rounded-xl px-3 text-xs"
-                  >
-                    {customization.floralThemes.map((key) => (
-                      <option key={key} value={key}>
-                        {floralThemes[key].name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-
-              {/* Fonts */}
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="text-xs font-semibold text-[#68615a] block mb-1">
-                    {w("namesFont")}
-                  </label>
-                  <select
-                    value={event.style.displayFont}
-                    onChange={(e) => updateStyle({ displayFont: e.target.value as ArabicFont })}
-                    className="qr-field-inline min-h-11 w-full rounded-xl px-3 text-xs font-semibold"
-                  >
-                    {customization.fonts.map((key) => (
-                      <option key={key} value={key}>
-                        {weddingFonts[key].name}
-                      </option>
-                    ))}
-                  </select>
                 </div>
 
-                <div>
-                  <label className="text-xs font-semibold text-[#68615a] block mb-1">
-                    {w("infoFont")}
-                  </label>
-                  <select
-                    value={event.style.bodyFont}
-                    onChange={(e) => updateStyle({ bodyFont: e.target.value as ArabicFont })}
-                    className="qr-field-inline min-h-11 w-full rounded-xl px-3 text-xs"
-                  >
-                    {customization.fonts.map((key) => (
-                      <option key={key} value={key}>
-                        {weddingFonts[key].name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-            </section>
-
-            {/* 4. Living Video Atmosphere & Background Overlays */}
-            <section className="rounded-2xl border border-[#D4AF37]/30 bg-white/70 p-4 shadow-2xs space-y-4">
-              <div>
-                <h4 className="text-xs font-bold uppercase tracking-wider text-[#8B7040]">
-                  {locale === "ar" ? "المؤثرات الحية وتحسين القراءة" : "Living Atmosphere & Readability"}
-                </h4>
-                <p className="mt-1 text-xs text-[#756F66]">
-                  {locale === "ar"
-                    ? "إضفاء طابع سينمائي حيوي على الخلفية وضبط تباين النصوص لتبدو كفيديو فاخر"
-                    : "Add living motion effects and adjust background contrast for crisp, luxurious calligraphy"}
-                </p>
-              </div>
-
-              {/* Readability Dimmer / Scrim Slider */}
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-semibold text-[#68615a]">
-                    {locale === "ar" ? "تعتيم الخلفية لسهولة القراءة" : "Readability Dimmer (Background Scrim)"}
-                  </span>
-                  <span className="font-bold text-[#0C2D24]">
-                    {Math.round((event.style.backgroundOverlayOpacity ?? 0) * 100)}%
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min="0"
-                  max="0.75"
-                  step="0.05"
-                  value={event.style.backgroundOverlayOpacity ?? 0}
-                  onChange={(e) => updateStyle({ backgroundOverlayOpacity: Number(e.target.value) })}
-                  className="w-full accent-[#0C2D24]"
-                  data-testid="slider-readability-dimmer"
-                />
-              </div>
-
-              {/* Living Video Atmosphere Effect */}
-              <div>
-                <span className="block text-xs font-semibold text-[#68615a] mb-2">
-                  {locale === "ar" ? "المؤثرات الحية للخلفية" : "Living Atmosphere Effect"}
-                </span>
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" role="group" aria-label="Living Atmosphere Effect">
-                  {[
-                    { id: "none", labelAr: "بدون", labelEn: "None", icon: "⊘" },
-                    { id: "gold-dust", labelAr: "ذرات الذهب", labelEn: "Gold Dust", icon: "✨" },
-                    { id: "palace-rays", labelAr: "أشعة القصر", labelEn: "Palace Rays", icon: "☀️" },
-                    { id: "soft-shimmer", labelAr: "بريق ناعم", labelEn: "Soft Shimmer", icon: "💫" },
-                  ].map((effect) => {
-                    const active = (event.style.ambientOverlayEffect ?? "none") === effect.id;
-                    return (
-                      <button
-                        key={effect.id}
-                        type="button"
-                        onClick={() => updateStyle({ ambientOverlayEffect: effect.id as any })}
-                        data-testid={`button-ambient-${effect.id}`}
-                        aria-pressed={active}
-                        className={`flex items-center justify-center gap-1.5 min-h-10 px-3 py-2 rounded-xl border text-xs font-semibold transition ${
-                          active
-                            ? "bg-[#0C2D24] text-[#F3E5AB] border-[#0C2D24] shadow-xs"
-                            : "bg-[#FFFDF9] text-[#615a53] border-[#d8cec1] hover:border-[#D4AF37]"
-                        }`}
-                      >
-                        <span aria-hidden="true">{effect.icon}</span>
-                        <span>{locale === "ar" ? effect.labelAr : effect.labelEn}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Breathing Zoom Toggle */}
-              <div className="pt-2 border-t border-[#F0EBE1]">
-                <label className="flex items-center justify-between cursor-pointer py-1">
-                  <div className="flex items-center gap-2">
-                    <span className="text-base" aria-hidden="true">🌬️</span>
-                    <div>
-                      <span className="block text-xs font-bold text-[#0C2D24]">
-                        {locale === "ar" ? "حركة تنفس هادئة للمشهد" : "Subtle Breathing Motion (Slow Zoom)"}
-                      </span>
-                      <span className="block text-[11px] text-[#756F66]">
-                        {locale === "ar"
-                          ? "حركة تقريب سينمائية بطيئة تعطي إحساس الفيديو للصور الثابتة"
-                          : "Subtle slow cinematic zoom bringing static photos to life"}
-                      </span>
-                    </div>
+                {/* Decorative Frame / Arch Toggle */}
+                <label className="flex items-center justify-between gap-3 rounded-2xl border border-[#D4AF37]/30 bg-white/70 p-4 cursor-pointer">
+                  <div>
+                    <span className="block text-xs font-bold text-[#0C2D24]">
+                      {locale === "ar" ? "إظهار الإطار الزخرفي للبطاقة" : "Show Decorative Frame / Arch"}
+                    </span>
+                    <span className="block text-[11px] text-[#756F66]">
+                      {locale === "ar" ? "أوقفه إذا رفعت تصميماً جاهزاً بإطاره الخاص" : "Turn off if uploading a pre-designed custom card"}
+                    </span>
                   </div>
                   <input
                     type="checkbox"
-                    checked={Boolean(event.style.breathingZoom)}
-                    onChange={(e) => updateStyle({ breathingZoom: e.target.checked })}
-                    data-testid="toggle-breathing-zoom"
-                    className="h-4 w-4 rounded border-gray-300 text-[#0C2D24] accent-[#0C2D24] focus:ring-[#0C2D24]"
+                    checked={!event.style.hideDecorativeFrame}
+                    onChange={(e) => updateStyle({ hideDecorativeFrame: !e.target.checked })}
+                    data-testid="toggle-decorative-frame"
+                    className="h-4 w-4 shrink-0 accent-[#0C2D24]"
                   />
                 </label>
-              </div>
 
-              {/* Background Video URL direct field in Design tab */}
-              <div className="pt-2 border-t border-[#F0EBE1] space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <label htmlFor="input-design-video-url" className="text-xs font-semibold text-[#68615a]">
-                    {locale === "ar" ? "رابط فيديو الخلفية المباشر (MP4 / WebM)" : "Direct Background Video URL (MP4 / WebM)"}
-                  </label>
-                  {(event.videoUrl || event.backgroundMediaUrl) && (
-                    <span className="inline-flex items-center gap-1 text-[11px] text-[#0C2D24] font-medium">
-                      <span className="h-2 w-2 rounded-full bg-[#0C2D24]" />
-                      {w("videoConfigured")}
+                {/* Readability Dimmer / Scrim Slider */}
+                <div className="rounded-2xl border border-[#D4AF37]/30 bg-white/70 p-4 space-y-2">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-semibold text-[#68615a]">
+                      {locale === "ar" ? "تعتيم الخلفية لسهولة القراءة" : "Readability Dimmer (Background Scrim)"}
                     </span>
-                  )}
+                    <span className="font-bold text-[#0C2D24]">
+                      {Math.round((event.style.backgroundOverlayOpacity ?? 0) * 100)}%
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min="0"
+                    max="0.75"
+                    step="0.05"
+                    value={event.style.backgroundOverlayOpacity ?? 0}
+                    onChange={(e) => updateStyle({ backgroundOverlayOpacity: Number(e.target.value) })}
+                    className="w-full accent-[#0C2D24]"
+                    data-testid="slider-readability-dimmer"
+                  />
                 </div>
-                <input
-                  id="input-design-video-url"
-                  type="url"
-                  placeholder="https://.../video.mp4"
-                  dir="ltr"
-                  value={event.videoUrl || event.backgroundMediaUrl || ""}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    onUpdate({ videoUrl: val, backgroundMediaUrl: val });
-                  }}
-                  data-testid="input-background-video-url"
-                  className="qr-field-inline min-h-11 w-full rounded-xl px-3 text-xs"
-                />
-                <p className="text-[11px] text-[#756F66]">
-                  {locale === "ar"
-                    ? "رابط مباشر لملف فيديو 9:16 يعمل بتكرار سلس كخلفية حية خلف الخطوط الملكية"
-                    : "Direct 9:16 video loop behind the calligraphy for a live motion invitation"}
-                </p>
               </div>
-            </section>
+            )}
+
+            {/* 3. Fonts & Color Tab */}
+            {styleTab === "fonts-color" && (
+              <div className="space-y-4">
+                <section className="rounded-2xl border border-[#D4AF37]/30 bg-white/70 p-4 shadow-2xs space-y-4">
+                  {!uploaded && customization.backgrounds.length > 0 && (
+                    <div>
+                      <span className="block text-xs font-semibold text-[#68615a] mb-2">{w("background")}</span>
+                      <div className="wedding-color-options">
+                        {customization.backgrounds.map((color) => (
+                          <button
+                            key={color}
+                            type="button"
+                            style={{ backgroundColor: color }}
+                            className={event.style.backgroundColor === color ? "is-selected" : ""}
+                            onClick={() => updateStyle({ backgroundColor: color })}
+                            aria-label={`${w("background")} ${color}`}
+                            aria-pressed={event.style.backgroundColor === color}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  <div>
+                    <span className="block text-xs font-semibold text-[#68615a] mb-2">{w("headingColor")}</span>
+                    <div className="wedding-color-options flex-wrap">
+                      {(customization.accents.length > 0 ? customization.accents : ["#D4AF37", "#8B7040", "#0C2D24", "#D8A48F", "#FAF6F0"]).map((color) => (
+                        <button
+                          key={color}
+                          type="button"
+                          style={{ backgroundColor: color }}
+                          className={event.style.accentColor === color ? "is-selected" : ""}
+                          onClick={() => updateStyle({ accentColor: color })}
+                          aria-label={`${w("headingColor")} ${color}`}
+                          aria-pressed={event.style.accentColor === color}
+                        />
+                      ))}
+                    </div>
+                  </div>
+
+                  {!uploaded && customization.floralThemes.length > 0 && (
+                    <div>
+                      <label className="text-xs font-semibold text-[#68615a] block mb-1">
+                        {w("flowers")}
+                      </label>
+                      <select
+                        value={event.style.floralTheme}
+                        onChange={(e) => updateStyle({ floralTheme: e.target.value as FloralTheme })}
+                        className="qr-field-inline min-h-11 w-full rounded-xl px-3 text-xs"
+                      >
+                        {customization.floralThemes.map((key) => (
+                          <option key={key} value={key}>
+                            {floralThemes[key].name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className="text-xs font-semibold text-[#68615a] block mb-1">
+                        {w("namesFont")}
+                      </label>
+                      <select
+                        value={event.style.displayFont}
+                        onChange={(e) => updateStyle({ displayFont: e.target.value as ArabicFont })}
+                        className="qr-field-inline min-h-11 w-full rounded-xl px-3 text-xs font-semibold"
+                      >
+                        {customization.fonts.map((key) => (
+                          <option key={key} value={key}>
+                            {weddingFonts[key].name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="text-xs font-semibold text-[#68615a] block mb-1">
+                        {w("infoFont")}
+                      </label>
+                      <select
+                        value={event.style.bodyFont}
+                        onChange={(e) => updateStyle({ bodyFont: e.target.value as ArabicFont })}
+                        className="qr-field-inline min-h-11 w-full rounded-xl px-3 text-xs"
+                      >
+                        {customization.fonts.map((key) => (
+                          <option key={key} value={key}>
+                            {weddingFonts[key].name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                </section>
+              </div>
+            )}
+
+            {/* 4. Intro & Audio Tab */}
+            {styleTab === "intro-audio" && (
+              <div className="space-y-4">
+                <div className="rounded-2xl border border-[#D4AF37]/35 bg-white/70 p-4 shadow-2xs space-y-3.5">
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <h4 className="text-xs font-bold text-[#0C2D24]">
+                        {locale === "ar" ? "ظرف الفخامة بختم الشمع (3D)" : "3D Envelope Intro"}
+                      </h4>
+                      <p className="mt-0.5 text-[11px] text-[#756F66]">
+                        {locale === "ar" ? "يفتحه الضيف بلمسة قبل عرض البطاقة" : "Interactive wax seal envelope opener"}
+                      </p>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(event.enableEnvelopeOpener)}
+                      onChange={(e) => onUpdate({ enableEnvelopeOpener: e.target.checked })}
+                      data-testid="toggle-envelope-opener"
+                      className="h-4 w-4 shrink-0 accent-[#0C2D24]"
+                    />
+                  </div>
+
+                  {onPreviewIntro && (
+                    <button
+                      type="button"
+                      onClick={onPreviewIntro}
+                      data-testid="button-preview-intro"
+                      className="apple-press flex min-h-11 w-full items-center justify-center gap-2 rounded-2xl bg-[#0C2D24] px-4 text-xs font-bold text-white"
+                    >
+                      <Play size={14} aria-hidden="true" />
+                      <span>{locale === "ar" ? "معاينة المقدمة" : "Preview Intro"}</span>
+                    </button>
+                  )}
+
+                  <div className="pt-2 border-t border-[#F0EBE1]">
+                    <label className="block text-xs font-bold text-[#0C2D24]">
+                      {locale === "ar" ? "موسيقى الخلفية / الزفة (MP3)" : "Background Music / Zaffa (MP3 URL)"}
+                      <input
+                        type="url"
+                        dir="ltr"
+                        value={event.musicUrl}
+                        onChange={(e) => onUpdate({ musicUrl: e.target.value })}
+                        placeholder="https://.../zaffa.mp3"
+                        className="mt-1.5 w-full min-w-0 max-w-full box-border rounded-xl border border-[#d1c7b7] bg-white px-3 py-2 text-xs text-[#17251f]"
+                      />
+                    </label>
+                  </div>
+
+                  <label className="flex items-center justify-between gap-3 pt-2 border-t border-[#F0EBE1] cursor-pointer">
+                    <div>
+                      <span className="block text-xs font-bold text-[#0C2D24]">
+                        {locale === "ar" ? "إخفاء شعار QuickRSVP" : "White-Label (Hide Branding)"}
+                      </span>
+                      <span className="block text-[11px] text-[#756F66]">
+                        {locale === "ar" ? "إخفاء توقيع المنصة أسفل الدعوة" : "Hide QuickRSVP footer on guest links"}
+                      </span>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(event.hideBranding)}
+                      onChange={(e) => onUpdate({ hideBranding: e.target.checked })}
+                      data-testid="toggle-white-label"
+                      className="h-4 w-4 shrink-0 accent-[#0C2D24]"
+                    />
+                  </label>
+                </div>
+              </div>
+            )}
           </div>
         )}
 
-        {/* ======================= TAB: MOTION ======================= */}
-        {activeTab === "motion" && (
-          <div className="space-y-5">
-            <div className="wedding-control-heading">
-              <h3 className="text-sm font-bold text-[#0C2D24]">{w("motion")}</h3>
-              <p className="text-xs text-[#756F66]">{w("motionHelp")}</p>
+        {/* ======================= EXTRA NOTES MANAGER SHEET ======================= */}
+        {directTarget === "extra-notes" && (
+          <div className="space-y-4" data-testid="wedding-extra-notes-manager">
+            <div className="rounded-2xl border border-[#D4AF37]/30 bg-white/70 p-4 space-y-2">
+              <label className="block text-xs font-bold text-[#0C2D24]">
+                {locale === "ar" ? "عنوان زر الملاحظات على البطاقة" : "Card Button Label"}
+                <input
+                  type="text"
+                  value={event.extraNotesLabel ?? ""}
+                  onChange={(e) => onUpdate({ extraNotesLabel: e.target.value })}
+                  placeholder={locale === "ar" ? "ملاحظات إضافية" : "Extra Notes"}
+                  className="mt-1.5 w-full min-w-0 max-w-full box-border rounded-xl border border-[#d1c7b7] bg-white px-3 py-2 text-xs text-[#17251f]"
+                />
+              </label>
+              <p className="text-[11px] text-[#756F66]">
+                {locale === "ar"
+                  ? "يظهر هذا الزر داخل بطاقة الزفاف فقط عند وجود صندوق مفعّل واحد على الأقل."
+                  : "Shown inside the wedding card only when at least 1 custom box is enabled."}
+              </p>
             </div>
 
-            {/* Motion Presets Grid */}
-            <div className="grid gap-3">
-              {template.presentation.supportedMotionPresetIds.map((id) => {
-                const preset = WeddingMotionPresets[id];
-                const selected = !isSettled && event.presentation.motionPresetId === id;
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    className={`flex items-start gap-3 p-3.5 rounded-2xl border text-start transition ${
-                      selected
-                        ? "border-[#0C2D24] bg-[#0C2D24]/5 shadow-sm"
-                        : "border-[#D4AF37]/30 bg-white hover:border-[#0C2D24]"
-                    }`}
-                    onClick={() => {
-                      onToggleSettled?.(false);
-                      updatePresentation({ motionPresetId: id });
-                      onReplay?.();
-                    }}
-                    aria-pressed={selected}
+            {(event.customBlocks ?? []).length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-[#D4AF37]/50 bg-white/60 p-6 text-center text-xs text-[#5A6560]">
+                {locale === "ar" ? "لا توجد ملاحظات إضافية بعد" : "No custom boxes yet"}
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {(event.customBlocks ?? []).map((box, idx) => (
+                  <div
+                    key={box.id}
+                    className="flex items-center justify-between gap-2 rounded-2xl border border-black/10 bg-white p-3 shadow-2xs"
                   >
-                    <span
-                      className={`wedding-motion-mark wedding-motion-mark--${id} shrink-0 mt-0.5`}
-                      aria-hidden="true"
-                    >
-                      <i />
-                    </span>
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between">
-                        <strong className="text-xs font-bold text-[#0C2D24]">
-                          {locale === "ar" ? preset.nameAr : preset.name}
-                        </strong>
-                        {selected && <Check size={16} className="text-[#0C2D24]" />}
-                      </div>
-                      <p className="mt-1 text-[11px] text-[#756F66] leading-relaxed">
-                        {locale === "ar" ? preset.descriptionAr : preset.name}
-                      </p>
+                      <p className="truncate text-xs font-bold text-[#0C2D24]">{box.title}</p>
+                      {box.body && <p className="truncate text-[11px] text-[#5A6560]">{box.body}</p>}
                     </div>
-                  </button>
-                );
-              })}
-
-              {/* Static / Settled Option (Design Choice, distinct from accessibility reduced-motion) */}
-              <button
-                type="button"
-                className={`flex items-start gap-3 p-3.5 rounded-2xl border text-start transition ${
-                  isSettled
-                    ? "border-[#0C2D24] bg-[#0C2D24]/5 shadow-sm"
-                    : "border-[#D4AF37]/30 bg-white hover:border-[#0C2D24]"
-                }`}
-                onClick={() => onToggleSettled?.(true)}
-                aria-pressed={isSettled}
-              >
-                <span className="wedding-motion-mark shrink-0 mt-0.5 flex items-center justify-center bg-[#f4eee5]">
-                  <Check size={16} className="text-[#71808d]" />
-                </span>
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center justify-between">
-                    <strong className="text-xs font-bold text-[#0C2D24]">{w("noneMotion")}</strong>
-                    {isSettled && <Check size={16} className="text-[#0C2D24]" />}
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => onMoveCustomBlock?.(box.id, -1)}
+                        disabled={idx === 0}
+                        aria-label={t("moveUp")}
+                        className="flex h-8 w-8 items-center justify-center rounded-xl border border-black/10 disabled:opacity-30"
+                      >
+                        <ArrowUp size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onMoveCustomBlock?.(box.id, 1)}
+                        disabled={idx === (event.customBlocks?.length ?? 0) - 1}
+                        aria-label={t("moveDown")}
+                        className="flex h-8 w-8 items-center justify-center rounded-xl border border-black/10 disabled:opacity-30"
+                      >
+                        <ArrowDown size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onToggleCustomBlock?.(box.id)}
+                        className={`rounded-xl px-2.5 py-1.5 text-[11px] font-bold ${
+                          box.enabled ? "bg-[#EBF5F0] text-[#1B6344]" : "bg-black/5 text-[#5A6560]"
+                        }`}
+                      >
+                        {box.enabled ? (locale === "ar" ? "ظاهر" : "On") : (locale === "ar" ? "مخفي" : "Off")}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onDeleteCustomBlock?.(box.id)}
+                        aria-label={t("delete")}
+                        className="flex h-8 w-8 items-center justify-center rounded-xl border border-black/10 text-[#8c302b]"
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
                   </div>
-                  <p className="mt-1 text-[11px] text-[#756F66] leading-relaxed">
-                    {w("noneMotionDesc")}
-                  </p>
-                </div>
-              </button>
-            </div>
-
-            {/* Text Entrance Style & Speed Section */}
-            <div className="rounded-2xl border border-[#D4AF37]/30 bg-white/70 p-4 shadow-2xs space-y-4">
-              <div>
-                <h4 className="text-xs font-bold uppercase tracking-wider text-[#8B7040]">
-                  {locale === "ar" ? "طريقة وتوقيت تدفق الخط العربي" : "Calligraphic Entrance Flow & Speed"}
-                </h4>
-                <p className="mt-1 text-xs text-[#756F66]">
-                  {locale === "ar"
-                    ? "تخصيص تسلسل ظهور الآية، أسماء العائلتين، العروسين، والتفاصيل كفيديو موشن جرافيكس"
-                    : "Choreograph how each calligraphic block emerges sequentially like a motion graphics video"}
-                </p>
+                ))}
               </div>
+            )}
 
-              {/* Entrance Style Selection */}
-              <div>
-                <span className="block text-xs font-semibold text-[#68615a] mb-2">
-                  {locale === "ar" ? "أسلوب حركة النصوص" : "Entrance Style"}
-                </span>
-                <div className="grid gap-2 sm:grid-cols-2" role="group" aria-label="Text Entrance Style">
-                  {[
-                    {
-                      id: "royal-rise",
-                      labelAr: "ارتقاء ملكي",
-                      labelEn: "Royal Rise",
-                      descAr: "صعود تدريجي ناعم مع توهج ذهبي خفيف",
-                      descEn: "Smooth upward emergence with golden glow",
-                    },
-                    {
-                      id: "calligraphic-glow",
-                      labelAr: "توهج خطي",
-                      labelEn: "Calligraphic Glow",
-                      descAr: "ظهور بانبثاق وتوهج خطوط أصيلة",
-                      descEn: "Soft radiant illumination of calligraphy",
-                    },
-                    {
-                      id: "soft-fade",
-                      labelAr: "تلاشي حريري",
-                      labelEn: "Soft Fade",
-                      descAr: "تدرج شفافية سينمائي ناعم",
-                      descEn: "Gentle cinematic dissolve",
-                    },
-                    {
-                      id: "instant",
-                      labelAr: "فوري ومباشر",
-                      labelEn: "Instant",
-                      descAr: "ظهور النص مباشرة بدون تأخير",
-                      descEn: "Direct display without animation delay",
-                    },
-                  ].map((style) => {
-                    const active = (event.style.textEntranceStyle ?? "royal-rise") === style.id;
-                    return (
-                      <button
-                        key={style.id}
-                        type="button"
-                        onClick={() => {
-                          updateStyle({ textEntranceStyle: style.id as any });
-                          onReplay?.();
-                        }}
-                        data-testid={`button-entrance-${style.id}`}
-                        aria-pressed={active}
-                        className={`p-3 rounded-xl border text-start transition ${
-                          active
-                            ? "border-[#0C2D24] bg-[#0C2D24]/5 shadow-xs"
-                            : "border-[#D4AF37]/30 bg-white hover:border-[#0C2D24]"
-                        }`}
-                      >
-                        <div className="flex items-center justify-between">
-                          <strong className="text-xs font-bold text-[#0C2D24]">
-                            {locale === "ar" ? style.labelAr : style.labelEn}
-                          </strong>
-                          {active && <Check size={14} className="text-[#0C2D24]" />}
-                        </div>
-                        <p className="mt-1 text-[11px] text-[#756F66]">
-                          {locale === "ar" ? style.descAr : style.descEn}
-                        </p>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Entrance Speed Selection */}
-              <div>
-                <span className="block text-xs font-semibold text-[#68615a] mb-2">
-                  {locale === "ar" ? "سرعة التدفق الزمني" : "Pacing & Speed"}
-                </span>
-                <div className="grid grid-cols-3 gap-2" role="group" aria-label="Text Entrance Speed">
-                  {[
-                    { id: "slow", labelAr: "هادئ وملكي", labelEn: "Slow & Regal" },
-                    { id: "normal", labelAr: "طبيعي معتدل", labelEn: "Balanced" },
-                    { id: "fast", labelAr: "سريع وحيوي", labelEn: "Brisk" },
-                  ].map((speed) => {
-                    const active = (event.style.textEntranceSpeed ?? "normal") === speed.id;
-                    return (
-                      <button
-                        key={speed.id}
-                        type="button"
-                        onClick={() => {
-                          updateStyle({ textEntranceSpeed: speed.id as any });
-                          onReplay?.();
-                        }}
-                        data-testid={`button-speed-${speed.id}`}
-                        aria-pressed={active}
-                        className={`min-h-10 px-2 py-1.5 rounded-xl border text-center text-xs font-semibold transition ${
-                          active
-                            ? "bg-[#0C2D24] text-white border-[#0C2D24]"
-                            : "bg-white text-[#615a53] border-[#d8cec1] hover:border-[#D4AF37]"
-                        }`}
-                      >
-                        {locale === "ar" ? speed.labelAr : speed.labelEn}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-
-            {/* Quick Replay button */}
-            <div className="pt-2">
+            {onOpenAddCustomBox && (
               <button
                 type="button"
-                onClick={onReplay}
-                className="focus-ring flex min-h-11 w-full items-center justify-center gap-2 rounded-2xl border border-[#D4AF37]/50 bg-[#0C2D24] px-5 text-xs font-bold text-white shadow-xs transition hover:bg-[#174839]"
+                onClick={onOpenAddCustomBox}
+                data-testid="button-add-extra-note-box"
+                className="apple-press flex min-h-11 w-full items-center justify-center gap-2 rounded-2xl bg-[#0C2D24] px-4 text-xs font-bold text-white shadow-sm"
               >
-                <RotateCcw size={15} />
-                <span>{w("replay")}</span>
+                <span>{locale === "ar" ? "+ إضافة صندوق مخصص" : "+ Add Custom Box"}</span>
               </button>
-            </div>
+            )}
           </div>
         )}
 
         {/* ======================= TAB: MORE ======================= */}
-        {activeTab === "more" && (
+        {activeTab === "more" && directTarget !== "extra-notes" && (
           <div className="space-y-6">
             {/* 3D Couple Monogram Wax Seal Envelope */}
             <div className="rounded-2xl border border-[#D4AF37]/35 bg-white/70 p-4 shadow-2xs space-y-3.5">

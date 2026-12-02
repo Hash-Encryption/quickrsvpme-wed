@@ -79,7 +79,7 @@ export function WeddingPlannerPage({ initialDrafts }: { initialDrafts?: DesignDr
   return (
     <PageShell className="qr-has-bottom-nav">
       <MobileHeader
-        back={{ href: '/', label: t('backToProjects') }}
+        back={{ href: '/dashboard', label: t('myEvents') }}
         title={t('myWeddingsTitle')}
         description={t('myWeddingsSubtitle')}
         actions={<AppLanguageControl compact />}

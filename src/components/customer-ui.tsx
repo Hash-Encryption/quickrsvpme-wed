@@ -56,10 +56,11 @@ export function MobileHeader({ title, description, back, actions }: { title: Rea
       {back && (
         <Link
           href={back.href}
-          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/80 border border-black/[0.06] shadow-xs text-[var(--qr-primary)] hover:bg-white active:scale-95 transition"
+          className="apple-press inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-white/85 border border-black/[0.08] px-3 shadow-xs text-xs font-semibold text-[var(--qr-primary)] hover:bg-white transition"
           aria-label={back.label}
         >
-          <ArrowLeft className="qr-back-icon" size={17} aria-hidden="true" />
+          <ArrowLeft className="qr-back-icon" size={15} aria-hidden="true" />
+          <span>{back.label}</span>
         </Link>
       )}
       <div className="qr-header-title flex items-center gap-2 min-w-0">

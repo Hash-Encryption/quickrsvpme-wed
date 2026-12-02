@@ -55,9 +55,9 @@ export function AccountPage({
   return (
     <PageShell className="qr-has-bottom-nav">
       <MobileHeader
-        back={{ href: '/', label: t('dashboard') }}
+        back={{ href: '/dashboard', label: t('myEvents') }}
         title={
-          <Link href="/" dir="ltr" className="qr-card-title text-xl font-semibold tracking-[-0.03em]">
+          <Link href="/dashboard" dir="ltr" className="qr-card-title text-xl font-semibold tracking-[-0.03em]">
             Quick<span className="qr-gold-text">RSVP</span>
           </Link>
         }

@@ -1344,10 +1344,15 @@ export const PartyInvitationRenderer = memo(function PartyInvitationRenderer({
                           : ''
                       } ${
                         isSelected
-                          ? 'ring-1 ring-[var(--party-accent)] shadow-xl bg-black/10 rounded-2xl'
+                          ? 'apple-selected-element shadow-xl bg-black/10 rounded-2xl'
                           : ''
                       }`}
                     >
+                      {isSelected && (
+                        <span className="apple-selection-tag">
+                          {block.content.heading || block.label}
+                        </span>
+                      )}
                       {/* On-Canvas Floating Action Pill Bar for Block */}
                       {isEditMode && isSelected && (
                         <div

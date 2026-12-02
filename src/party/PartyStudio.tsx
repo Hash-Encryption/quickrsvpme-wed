@@ -89,6 +89,7 @@ import {
 import { useLocalDraftHistory } from '../app/useLocalDraftHistory.ts';
 import { resolveEventLifecycleBadge } from '../app/lifecycleStatus.ts';
 import { FloatingBlocksRail } from '../components/FloatingBlocksRail.tsx';
+import { CanvasSelectionBar } from '../components/CanvasSelectionBar.tsx';
 import { AddBlockModal } from '../components/AddBlockModal.tsx';
 import { PublishSheetModal } from '../components/PublishSheetModal.tsx';
 import {
@@ -967,7 +968,7 @@ export function PartyStudio({
                   animate={{ y: 0, opacity: 1 }}
                   exit={{ y: 40, opacity: 0 }}
                   transition={{ type: 'spring', bounce: 0, duration: 0.28 }}
-                  className="w-full max-w-lg max-h-[78dvh] overflow-y-auto rounded-t-[28px] sm:rounded-[28px] border border-black/10 bg-[#FAF7F2] p-5 sm:p-6 shadow-2xl apple-safe-bottom"
+                  className="w-full max-w-lg max-h-[78dvh] overflow-y-auto overflow-x-hidden rounded-t-[28px] sm:rounded-[28px] border border-black/10 bg-[#FAF7F2] p-5 sm:p-6 shadow-2xl apple-safe-bottom"
                   aria-labelledby="party-sheet-title"
                 >
                   <div className="apple-sheet-handle mb-3 sm:hidden" />
@@ -2823,8 +2824,28 @@ export function PartyStudio({
         </div>
       </main>
 
-      {/* 3. BOTTOM-START STYLE PILL + COMPACT REPLAY ICON */}
-      {!isPreviewOnly && (
+      {/* 3. BOTTOM-START STYLE PILL + COMPACT REPLAY ICON OR MORPHING SELECTION BAR */}
+      {!isPreviewOnly && selectedBlockId && activeBlock && !currentTab ? (
+        <CanvasSelectionBar
+          selectedLabel={activeBlock.content.heading || activeBlock.label}
+          onEdit={() => setActiveTab('edit-block')}
+          canHide
+          hideLabel={isArabic ? 'إخفاء' : 'Hide'}
+          onHide={() => {
+            handleToggleBlock(activeBlock.id);
+            setSelectedBlockId(null);
+          }}
+          onDone={() => setSelectedBlockId(null)}
+          dir={dir}
+          labels={{
+            edit: isArabic ? 'تعديل' : 'Edit',
+            color: isArabic ? 'اللون' : 'Color',
+            done: isArabic ? 'تم' : 'Done',
+            shrink: isArabic ? 'تصغير' : 'Decrease size',
+            grow: isArabic ? 'تكبير' : 'Increase size',
+          }}
+        />
+      ) : !isPreviewOnly ? (
         <div className="fixed bottom-4 start-4 z-30 flex items-center gap-2 apple-safe-bottom">
           <button
             type="button"
@@ -2846,7 +2867,7 @@ export function PartyStudio({
             ✉️
           </button>
         </div>
-      )}
+      ) : null}
 
       {/* 4. SIGNATURE FLOATING ROLLING-OUT BLOCKS RAIL */}
       {!isPreviewOnly && (

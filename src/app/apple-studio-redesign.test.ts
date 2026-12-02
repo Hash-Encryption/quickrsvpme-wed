@@ -13,10 +13,17 @@ import {
 } from './useLocalDraftHistory.ts';
 import { resolveEventLifecycleBadge } from './lifecycleStatus.ts';
 import {
+  CUSTOM_BLOCK_PRESETS,
   customBoxToStudioBlock,
   normalizeLegacyBlock,
   sanitizeCustomBlockInput,
 } from '../utils/customBlocks.ts';
+import {
+  WEDDING_ETIQUETTE_PRESETS,
+  defaultWeddingEvent,
+  hasVisibleWeddingExtraNotes,
+  mergeWeddingEvent,
+} from '../wedding/model.ts';
 
 test('useLocalDraftHistory: applyEdit, undo, redo, discardChanges, markPublished, hasUnpublishedChanges, and 30-step cap', () => {
   const initial = { title: 'Draft 0', count: 0 };
@@ -110,4 +117,52 @@ test('resolveEventLifecycleBadge maps draft, live synced, live with unpublished 
     resolveEventLifecycleBadge({ lifecycleStatus: 'ended', invitationPublishedAt: '2026-10-01T00:00:00Z', hasUnpublishedChanges: true }),
     'ended',
   );
+});
+
+test('Wedding etiquette: toggle off, inline edit, custom phrase add, and clear all persist cleanly', () => {
+  assert.ok(WEDDING_ETIQUETTE_PRESETS.some((p) => p.ar === 'جنة الأطفال منازلهم'));
+  // Toggle off default phrase & clear all -> must NOT re-force default
+  const cleared = mergeWeddingEvent({ etiquetteBadges: [] });
+  assert.deepEqual(cleared.etiquetteBadges, []);
+
+  // Inline edit + custom phrase add
+  const edited = mergeWeddingEvent({
+    etiquetteBadges: ['ممنوع التصوير منعاً باتاً', 'الرجاء الحضور بالزي الرسمي'],
+  });
+  assert.deepEqual(edited.etiquetteBadges, ['ممنوع التصوير منعاً باتاً', 'الرجاء الحضور بالزي الرسمي']);
+});
+
+test('Wedding Extra Notes visibility: false when 0 custom boxes or disabled, true when >= 1 enabled, zero fake default blocks', () => {
+  assert.equal(defaultWeddingEvent.customBlocks, undefined);
+  assert.equal(hasVisibleWeddingExtraNotes(defaultWeddingEvent), false);
+  assert.equal(
+    hasVisibleWeddingExtraNotes({
+      customBlocks: [{ id: '1', enabled: false, title: 'Valet', body: 'Gate 1' }],
+    }),
+    false,
+  );
+  assert.equal(
+    hasVisibleWeddingExtraNotes({
+      customBlocks: [{ id: '1', enabled: true, title: 'Valet', body: 'Gate 1' }],
+    }),
+    true,
+  );
+});
+
+test('Party block rail 1-to-1 correspondence: all preset blocks map to valid rendered keys', () => {
+  const renderedKeys = new Set([
+    'catering', 'dress', 'schedule', 'registry', 'song', 'faq',
+    'text', 'venue', 'host', 'cta', 'divider', 'spacer',
+  ]);
+  for (const preset of CUSTOM_BLOCK_PRESETS) {
+    const box = sanitizeCustomBlockInput({
+      title: preset.titleEn,
+      body: preset.bodyEn,
+      icon: preset.icon,
+      boxStyle: preset.boxStyle,
+      align: 'center',
+    });
+    const studioBlock = customBoxToStudioBlock(box, false);
+    assert.ok(renderedKeys.has(studioBlock.key), `Unexpected phantom block key: ${studioBlock.key}`);
+  }
 });
