@@ -1,0 +1,130 @@
+/* Apple Human Interface Guidelines — Shared Design Tokens & Primitives */
+:root {
+  --apple-radius-outer: 28px;
+  --apple-radius-inner: 20px;
+  --apple-radius-chip: 14px;
+  --apple-tap-min: 44px;
+  --apple-spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --apple-glass-bg: rgba(255, 255, 255, 0.72);
+  --apple-glass-border: rgba(255, 255, 255, 0.48);
+  --apple-glass-shadow: 0 10px 30px -8px rgba(10, 46, 35, 0.14), 0 2px 8px rgba(10, 46, 35, 0.06);
+  --apple-safe-top: env(safe-area-inset-top, 0px);
+  --apple-safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* Safe-area & dynamic viewport helpers */
+.apple-dvh {
+  min-height: 100dvh;
+}
+
+.apple-safe-top {
+  padding-top: max(0.5rem, var(--apple-safe-top));
+}
+
+.apple-safe-bottom {
+  padding-bottom: max(0.75rem, var(--apple-safe-bottom));
+}
+
+/* Tactile pointer-down response (Apple HIG §1: kill latency) */
+.apple-press {
+  transition: transform 100ms ease-out, opacity 120ms ease-out, background-color 150ms ease-out;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.apple-press:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+/* Minimum 44x44px hit target */
+.apple-tap-target {
+  min-width: var(--apple-tap-min);
+  min-height: var(--apple-tap-min);
+}
+
+/* Tabular numerals for dates, countdowns, guest counts */
+.apple-tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Optical display tracking */
+.apple-display-tracking {
+  letter-spacing: -0.02em;
+  font-optical-sizing: auto;
+}
+
+/* Interactive canvas elements: prevent accidental text selection on tap-to-edit */
+.apple-canvas-interactive {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* Translucent chrome material (Apple HIG §12) */
+.apple-glass {
+  background: var(--apple-glass-bg);
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  border: 1px solid var(--apple-glass-border);
+  box-shadow: var(--apple-glass-shadow);
+}
+
+.apple-glass-dark {
+  background: rgba(10, 46, 35, 0.84);
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 14px 36px -10px rgba(0, 0, 0, 0.35);
+}
+
+/* Mobile bottom sheet 36x5px grab handle */
+.apple-sheet-handle {
+  width: 36px;
+  height: 5px;
+  border-radius: 9999px;
+  background: rgba(23, 37, 31, 0.18);
+  margin-inline: auto;
+  flex-shrink: 0;
+}
+
+/* Concentric radii helpers */
+.apple-card-outer {
+  border-radius: var(--apple-radius-outer);
+}
+
+.apple-card-inner {
+  border-radius: var(--apple-radius-inner);
+}
+
+/* Prevent iOS Safari auto-zoom on inputs (<16px triggers zoom) */
+@media (max-width: 767px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
+  textarea,
+  select {
+    font-size: max(16px, 1rem);
+  }
+}
+
+/* Reduced transparency accessibility fallback (Apple HIG §14) */
+@media (prefers-reduced-transparency: reduce) {
+  .apple-glass {
+    background: #ffffff;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    border-color: rgba(23, 37, 31, 0.16);
+  }
+  .apple-glass-dark {
+    background: #0A2E23;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+
+/* Reduced motion accessibility fallback (Apple HIG §14) */
+@media (prefers-reduced-motion: reduce) {
+  .apple-press,
+  .apple-press:active:not(:disabled) {
+    transition: opacity 150ms ease !important;
+    transform: none !important;
+  }
+}

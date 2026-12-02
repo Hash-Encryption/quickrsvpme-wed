@@ -70,7 +70,7 @@ import {
 import { defaultPartyEvent, formatPartyDate, mergePartyEvent, partyTemplates, type PartyEventData } from '@/party/model';
 import { PartyInvitationRenderer } from '@/party/PartyInvitationRenderer';
 import { createDesignDraft, createGeneralInvitation, createGuest, deleteDesignDraft, getDesignDraftPublishAccess, getGeneralInvitationRequestStatus, listDesignDrafts, listEventConfigs, listGuests, publishDesignDraft, recordInvitationOpen, resolveInvitation, rotatePersonalInvitation, savePartyConfig, submitGeneralInvitationRequest, submitPersonalRsvp, tagGuest, updateDesignDraft, updateGuest, type DesignDraft, type DesignDraftPublishAccess } from '@/backend/phase2';
-import { updateEvent } from '@/backend/events';
+import { publishEventInvitation, updateEvent } from '@/backend/events';
 import { loadCommercialSource } from '@/backend/commercial';
 import { updateCurrentClientDisplayName } from '@/backend/clients';
 import { loadAdminSection, retireAsset, setAdminEntitlement, setProductPolicy, setTemplateActive, type AdminSnapshot } from '@/backend/phase3';
@@ -791,6 +791,9 @@ function StudioHubPage() {
 
 function PartyStudioPage({
   embedded = false,
+  eventId,
+  lifecycleStatus,
+  invitationPublishedAt,
   onPublish,
   publishAllowed = true,
   publishLabel,
@@ -800,6 +803,9 @@ function PartyStudioPage({
   draftTitle,
 }: {
   embedded?: boolean;
+  eventId?: string;
+  lifecycleStatus?: EventLifecycle;
+  invitationPublishedAt?: string | null;
   onPublish?: () => Promise<void>;
   publishAllowed?: boolean;
   publishLabel?: string;
@@ -841,6 +847,9 @@ function PartyStudioPage({
   return (
     <PartyStudio
       embedded={embedded}
+      eventId={eventId}
+      lifecycleStatus={lifecycleStatus}
+      invitationPublishedAt={invitationPublishedAt}
       initialEvent={state.partyEvent}
       initialBlocks={state.blocks}
       invitationLocale={state.invitationLocale}
@@ -851,8 +860,8 @@ function PartyStudioPage({
       publishAllowed={publishAllowed}
       publishLabel={publishLabel}
       isPublishing={isPublishing}
-      backHref={backHref ?? (auth.session ? '/planner/party' : '/')}
-      backLabel={backLabel ?? t('projects')}
+      backHref={backHref ?? (auth.session ? '/dashboard' : '/')}
+      backLabel={backLabel ?? t('myEvents')}
       draftTitle={draftTitle ?? state.partyEvent.title}
     />
   );
@@ -920,15 +929,12 @@ function WeddingWorkspaceControls() {
 
 function WeddingStudioPage({ embedded = false }: { embedded?: boolean }) {
   const { state, ready, setMode } = useEngine();
-  const { activeProject, updateActiveEvent, saveStatus, storageError, saveNow } = useWeddingWorkspace();
+  const { activeProject, updateActiveEvent, storageError, saveNow } = useWeddingWorkspace();
   const auth = useAuth();
-  const { t, dir } = useAppLocale();
   const [previewActive, setPreviewActive] = useState(false);
 
-  const isExistingEvent = auth.events.some((event) => event.id === activeProject.id);
-  const overviewHref = isExistingEvent ? buildProjectRoute('wedding', activeProject.id, 'overview') : undefined;
-  const backHref = isExistingEvent ? overviewHref! : '/planner/wedding';
-  const backLabel = isExistingEvent ? t('weddingOverview') : t('myWeddingsTitle');
+  const backendEvent = auth.events.find((event) => event.id === activeProject.id);
+  const overviewHref = backendEvent ? buildProjectRoute('wedding', activeProject.id, 'overview') : undefined;
 
   useEffect(() => {
     if (ready && state.mode !== 'wedding') {
@@ -939,54 +945,27 @@ function WeddingStudioPage({ embedded = false }: { embedded?: boolean }) {
   if (!ready) return <LoadingPage />;
 
   return (
-    <div className={`grain bg-[#FAF7F2] text-[#2D2421] ${embedded ? 'rounded-3xl py-6' : 'min-h-[100dvh]'}`}>
-      <div className="gold-thread" />
-      {!embedded && <QuietHeader studio anonymous={!auth.session && 'wedding'} />}
-      <main className={`relative z-10 mx-auto max-w-7xl px-5 sm:px-8 ${embedded ? 'pb-6' : 'pb-20 lg:px-14'}`}>
-        <FadeIn>
-          <div className="flex flex-col justify-between gap-7 border-b border-[#D4AF37]/35 pb-8 md:flex-row md:items-end">
-            <div>
-              <Eyebrow>{t('weddingStudio')}</Eyebrow>
-              <h1 className="mt-3 font-display text-6xl leading-[.82] text-[#0A2E23] sm:text-7xl">
-                {t('weddingStudioTitle')}
-              </h1>
-              <p className="mt-5 max-w-lg text-sm leading-6 text-[#2D2421]/65">
-                {t('weddingStudioHelp')}
-              </p>
-            </div>
-            <div className="flex flex-wrap gap-3">
-              {auth.session && <Link href={backHref} data-testid="link-switch-studio" className="focus-ring inline-flex items-center gap-1.5 rounded-full border border-[#D4AF37]/70 px-4 py-3 text-[10px] font-bold uppercase tracking-[.12em] text-[#0A2E23] hover:bg-[#D4AF37]/10">
-                <ArrowLeft className={dir === 'rtl' ? 'rotate-180' : ''} size={13} /> {backLabel}
-              </Link>}
-              <button
-                type="button"
-                onClick={() => setPreviewActive(true)}
-                data-testid="link-preview-invitation"
-                className="focus-ring inline-flex min-h-11 items-center gap-2 rounded-full border border-[#D4AF37]/70 px-4 py-3 text-[10px] font-bold uppercase tracking-[.12em] text-[#0A2E23] hover:bg-[#D4AF37]/10"
-              >
-                <ExternalLink size={14} /> {t('preview')}
-              </button>
-              {auth.session && <Link href={buildProjectRoute('wedding', activeProject.id, 'scanner')} data-testid="link-open-scanner" className="focus-ring inline-flex items-center gap-2 rounded-full bg-[#0A2E23] px-4 py-3 text-[10px] font-bold uppercase tracking-[.12em] text-[#FFFDF9]">
-                <QrCode size={14} /> {t('doorScanner')}
-              </Link>}
-            </div>
-          </div>
-        </FadeIn>
-
-        <div className="my-5 text-xs text-[#2D2421]/60" role="status">{t(saveStatus === 'saving' ? 'saving' : saveStatus === 'error' ? 'saveError' : 'saved')}</div>
-        {storageError && <p className="mb-5 rounded-xl bg-[#b4534b]/10 px-3 py-2 text-xs text-[#8c302b]" role="alert">{storageError}</p>}
-        <WeddingStudio
-          event={activeProject.event}
-          guest={state.weddingGuest}
-          rsvpStatus={state.rsvp}
-          rsvpResponse={state.weddingResponse}
-          onChange={updateActiveEvent}
-          overviewHref={overviewHref}
-          externalPreviewActive={previewActive}
-          onTogglePreview={setPreviewActive}
-          onSave={saveNow}
-        />
-      </main>
+    <div className={`bg-[#FAF7F2] text-[#2D2421] ${embedded ? '' : 'min-h-[100dvh]'}`}>
+      {storageError && <p className="mx-auto max-w-4xl mb-3 rounded-xl bg-[#b4534b]/10 px-3 py-2 text-xs text-[#8c302b]" role="alert">{storageError}</p>}
+      <WeddingStudio
+        eventId={activeProject.id}
+        lifecycleStatus={backendEvent?.lifecycle_status}
+        invitationPublishedAt={backendEvent?.invitation_published_at}
+        event={activeProject.event}
+        guest={state.weddingGuest}
+        rsvpStatus={state.rsvp}
+        rsvpResponse={state.weddingResponse}
+        onChange={updateActiveEvent}
+        overviewHref={overviewHref}
+        externalPreviewActive={previewActive}
+        onTogglePreview={setPreviewActive}
+        onSave={saveNow}
+        onPublish={async () => {
+          if (!backendEvent) return;
+          await publishEventInvitation(backendEvent.id);
+          await auth.refresh();
+        }}
+      />
     </div>
   );
 }
@@ -1318,7 +1297,22 @@ function ProjectRoutePage({ type }: { type: ProjectType }) {
   const terminal = backendEvent && isTerminalEvent(backendEvent.lifecycle_status);
   if (terminal && section !== 'overview' && section !== 'settings') content = <EmptyProjectSection title={t('eventReadOnly')}>{t('eventReadOnlyHelp')}</EmptyProjectSection>;
   else if (section === 'overview') content = <EventOperationsOverview project={project} rsvpDeadline={deadline} />;
-  else if (section === 'invitation') content = type === 'wedding' ? <WeddingStudioPage embedded /> : <PartyStudioPage embedded />;
+  else if (section === 'invitation') content = type === 'wedding' ? <WeddingStudioPage embedded /> : (
+    <PartyStudioPage
+      embedded
+      eventId={eventId}
+      lifecycleStatus={backendEvent?.lifecycle_status}
+      invitationPublishedAt={backendEvent?.invitation_published_at}
+      backHref="/dashboard"
+      backLabel={t('myEvents')}
+      draftTitle={project.name}
+      onPublish={async () => {
+        if (!backendEvent) return;
+        await publishEventInvitation(backendEvent.id);
+        await auth.refresh();
+      }}
+    />
+  );
   else if (section === 'guests') content = <BackendGuestManager project={project} />;
   else if (section === 'scanner') content = <BackendScanner project={project} />;
   else if (section === 'send') content = <EventSend project={project} />;
@@ -1388,6 +1382,7 @@ function Router() {
         <Route path="/staff/:token" component={StaffScannerPage} />
         <Route path="/staff" component={StaffScannerPage} />
         <Route path="/" component={HomeRoute} />
+        <Route path="/dashboard">{() => <RequireAuth><DashboardRoute /></RequireAuth>}</Route>
         <Route path="/create">{() => <RequireAuth><QuickCreatePage /></RequireAuth>}</Route>
         <Route path="/planner/wedding/new">{() => <RequireAuth><QuickCreatePage initialMode="wedding" /></RequireAuth>}</Route>
         <Route path="/planner/wedding">{() => <RequireAuth><WeddingPlannerPage /></RequireAuth>}</Route>

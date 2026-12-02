@@ -83,12 +83,17 @@ try {
         assert.ok(markup.includes(`Section: ${currentSection}`));
 
         // Verify localized tab labels
-        const expectedLabel = (project.type === 'party' && currentSection === 'overview')
-          ? appTranslations[locale].event
-          : (project.type === 'party' && currentSection === 'invitation')
+        const expectedLabel =
+          currentSection === 'invitation'
             ? appTranslations[locale].designNav
-            : appTranslations[locale][currentSection];
-        assert.ok(markup.includes(expectedLabel), `Missing localized label ${expectedLabel} in ${locale}`);
+            : currentSection === 'send'
+              ? appTranslations[locale].shareAndDoor
+              : appTranslations[locale][currentSection];
+        const expectedEscaped = expectedLabel.replace(/&/g, '&amp;');
+        assert.ok(
+          markup.includes(expectedLabel) || markup.includes(expectedEscaped),
+          `Missing localized label ${expectedLabel} in ${locale}`
+        );
       }
     }
   }

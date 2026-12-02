@@ -8,6 +8,7 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUp,
+  ExternalLink,
   Eye,
   FileText,
   ImagePlus,
@@ -16,10 +17,12 @@ import {
   Music2,
   Palette,
   Plus,
+  Redo2,
   RotateCcw,
   Sliders,
   Sparkles,
   Trash2,
+  Undo2,
   X,
 } from "lucide-react";
 import {
@@ -78,6 +81,17 @@ import {
 } from "./WeddingContextualSheet";
 import { invitationT } from "../i18n/invitation";
 import { localeDirection, type InvitationLocale } from "../i18n/locale";
+import { useLocalDraftHistory } from "../app/useLocalDraftHistory";
+import { resolveEventLifecycleBadge } from "../app/lifecycleStatus";
+import { FloatingBlocksRail } from "../components/FloatingBlocksRail";
+import { AddBlockModal } from "../components/AddBlockModal";
+import { PublishSheetModal } from "../components/PublishSheetModal";
+import { CustomBlockIcon } from "../components/CustomBlockIcon";
+import {
+  sanitizeCustomBlockInput,
+  type BlockPresetDefinition,
+  type CustomBoxBlock,
+} from "../utils/customBlocks";
 import { useAppLocale } from "../i18n/app-locale";
 import { weddingBuilderT } from "../i18n/wedding-builder";
 import "./wedding.css";
@@ -214,7 +228,7 @@ export const WeddingInvitationRenderer = memo(function WeddingInvitationRenderer
             templateId={template.id as WeddingVisualTemplateId}
             visual={event.visual}
             safeZone={presentation.safeZone}
-            onOpenRsvp={() => setDrawerOpen(true)}
+            onOpenRsvp={() => (onOpenDirectEdit ? onOpenDirectEdit("rsvp") : setDrawerOpen(true))}
             readOnly={readOnly}
             locale={event.invitationLocale}
             transforms={presentation.transforms}
@@ -229,6 +243,7 @@ export const WeddingInvitationRenderer = memo(function WeddingInvitationRenderer
             videoUrl={event.videoUrl || event.backgroundMediaUrl}
             etiquetteBadges={event.etiquetteBadges}
             venueMapUrl={event.mapUrl}
+            customBlocks={event.customBlocks}
           />
         )}
         overlay={
@@ -288,6 +303,7 @@ function WeddingInvitationSceneRenderer({
   videoUrl,
   etiquetteBadges,
   venueMapUrl,
+  customBlocks,
 }: {
   blocks: ReadonlyArray<WeddingSemanticBlock>;
   playback: {
@@ -317,6 +333,7 @@ function WeddingInvitationSceneRenderer({
   videoUrl?: string;
   etiquetteBadges?: string[];
   venueMapUrl?: string;
+  customBlocks?: WeddingEventData["customBlocks"];
 }) {
   const direction = localeDirection(locale);
   const artworkMode = visual.source === "uploaded-background" ? visual.fitMode : "template";
@@ -374,6 +391,55 @@ function WeddingInvitationSceneRenderer({
             />
           )}
         />
+        {customBlocks && customBlocks.some((b) => b.enabled) && (
+          <div className="relative z-20 mx-auto mt-3 mb-4 flex w-full max-w-md flex-col gap-2.5 px-4" data-testid="wedding-custom-blocks">
+            {customBlocks.filter((b) => b.enabled).map((box) => {
+              const safeUrl = box.actionUrl ? sanitizeExternalUrl(box.actionUrl) : null;
+              const styleClass =
+                box.boxStyle === "bordered"
+                  ? "bg-black/20 border-2"
+                  : box.boxStyle === "accent"
+                    ? "border"
+                    : box.boxStyle === "pill"
+                      ? "rounded-full px-6 py-3 border backdrop-blur-md bg-white/15"
+                      : "backdrop-blur-md bg-white/15 border border-white/25";
+              return (
+                <div
+                  key={box.id}
+                  className={`rounded-2xl p-3.5 text-white shadow-sm ${styleClass} ${
+                    box.align === "center" ? "text-center" : "text-start"
+                  }`}
+                  style={{
+                    borderColor:
+                      box.boxStyle === "bordered" || box.boxStyle === "accent" || box.boxStyle === "pill"
+                        ? eventStyle?.accentColor || "#D4AF37"
+                        : undefined,
+                    backgroundColor:
+                      box.boxStyle === "accent" ? `${eventStyle?.accentColor || "#D4AF37"}26` : undefined,
+                  }}
+                >
+                  <div className={`flex items-center gap-2 ${box.align === "center" ? "justify-center" : "justify-start"}`}>
+                    <CustomBlockIcon icon={box.icon} size={15} />
+                    <p className="text-xs font-bold">{box.title}</p>
+                  </div>
+                  {box.body && <p className="mt-1 whitespace-pre-line text-[11px] opacity-90">{box.body}</p>}
+                  {safeUrl && box.actionLabel && (
+                    <a
+                      href={safeUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="mt-2 inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-[11px] font-bold text-black"
+                      style={{ backgroundColor: eventStyle?.accentColor || "#D4AF37" }}
+                    >
+                      <span>{box.actionLabel}</span>
+                      <ExternalLink size={11} aria-hidden="true" />
+                    </a>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
     </div>
   );
@@ -386,6 +452,7 @@ function WeddingSemanticBlockContent({
   locale,
   etiquetteBadges,
   venueMapUrl,
+  customBlocks,
 }: {
   block: WeddingSemanticBlock;
   onOpenRsvp: () => void;
@@ -393,6 +460,7 @@ function WeddingSemanticBlockContent({
   locale: InvitationLocale;
   etiquetteBadges?: string[];
   venueMapUrl?: string;
+  customBlocks?: WeddingEventData["customBlocks"];
 }) {
   if (block.id === "opening")
     return (
@@ -775,6 +843,9 @@ function WeddingRSVPDrawer({
 }
 
 type WeddingStudioProps = {
+  eventId?: string;
+  lifecycleStatus?: "planning" | "active" | "ended" | "archived" | "cancelled";
+  invitationPublishedAt?: string | null;
   event: WeddingEventData;
   guest: WeddingGuestData;
   rsvpStatus: "pending" | "accepted" | "declined";
@@ -785,13 +856,15 @@ type WeddingStudioProps = {
   initialPreview?: boolean;
   onTogglePreview?: (active: boolean) => void;
   externalPreviewActive?: boolean;
-  onSave?: () => void;
+  onSave?: () => void | Promise<void>;
+  onPublish?: () => Promise<void>;
 };
 
-const builderStepIds = ["information", "artwork", "layout", "motion", "preview"] as const;
-
 export function WeddingStudio({
-  event,
+  eventId,
+  lifecycleStatus = "planning",
+  invitationPublishedAt = null,
+  event: initialEvent,
   guest,
   rsvpStatus,
   rsvpResponse,
@@ -802,8 +875,10 @@ export function WeddingStudio({
   onTogglePreview,
   externalPreviewActive,
   onSave,
+  onPublish,
 }: WeddingStudioProps) {
   const { t, dir, locale } = useAppLocale();
+  const isArabic = locale === "ar";
   const [internalPreviewActive, setInternalPreviewActive] = useState(initialPreview ?? false);
   const isPreviewActive = externalPreviewActive !== undefined ? externalPreviewActive : internalPreviewActive;
   const setPreviewActive = (active: boolean) => {
@@ -812,15 +887,55 @@ export function WeddingStudio({
   };
   const w = (key: Parameters<typeof weddingBuilderT>[1]) => weddingBuilderT(locale, key);
 
+  const {
+    draft: event,
+    canUndo,
+    canRedo,
+    hasUnpublishedChanges,
+    applyEdit,
+    undo: handleUndo,
+    redo: handleRedo,
+    discardChanges,
+    markPublished,
+  } = useLocalDraftHistory<WeddingEventData>({
+    eventId: eventId || "wedding-studio-draft",
+    initialPublished: initialEvent,
+  });
+
+  useEffect(() => {
+    onChange(event);
+  }, [event, onChange]);
+
   const [activeTab, setActiveTab] = useState<WeddingEditorTab>("information");
   const [directTarget, setDirectTarget] = useState<WeddingDirectEditTarget>(null);
   const [isSheetOpen, setIsSheetOpen] = useState(false);
+  const [blocksRailOpen, setBlocksRailOpen] = useState(false);
+  const [addBlockOpen, setAddBlockOpen] = useState(false);
+  const [publishSheetOpen, setPublishSheetOpen] = useState(false);
+  const [discardConfirmOpen, setDiscardConfirmOpen] = useState(false);
+  const [isUpdatingLive, setIsUpdatingLive] = useState(false);
   const [selectedBlock, setSelectedBlock] = useState<WeddingTransformBlockId>("principals");
   const [replayKey, setReplayKey] = useState(0);
   const [isSettled, setIsSettled] = useState(false);
   const [transientVisual, setTransientVisual] = useState<WeddingEventData["visual"] | null>(null);
   const [replayEnvelope, setReplayEnvelope] = useState(false);
   const [envelopeDismissed, setEnvelopeDismissed] = useState(false);
+  const [showTapHint, setShowTapHint] = useState(() => {
+    if (typeof window === "undefined") return false;
+    try {
+      return window.localStorage.getItem("qr:hint:tap-card:dismissed") !== "1";
+    } catch {
+      return true;
+    }
+  });
+  const dismissTapHint = () => {
+    setShowTapHint(false);
+    try {
+      window.localStorage.setItem("qr:hint:tap-card:dismissed", "1");
+    } catch {
+      // Ignore
+    }
+  };
 
   const coupleMonogram = resolveCoupleMonogram(event, locale);
 
@@ -833,7 +948,7 @@ export function WeddingStudio({
   } | null>(null);
 
   const update = (patch: Partial<WeddingEventData>) =>
-    onChange({ ...event, ...patch });
+    applyEdit((curr) => ({ ...curr, ...patch }));
   const updatePresentation = (
     patch: Partial<WeddingEventData["presentation"]>,
   ) => update({ presentation: { ...event.presentation, ...patch } });
@@ -916,6 +1031,7 @@ export function WeddingStudio({
   };
 
   const handleOpenDirectEdit = (blockId: WeddingTransformBlockId) => {
+    dismissTapHint();
     setSelectedBlock(blockId);
     const targetMap: Record<WeddingTransformBlockId, WeddingDirectEditTarget> = {
       principals: "principals",
@@ -932,26 +1048,15 @@ export function WeddingStudio({
   };
 
   const handleSelectArtwork = () => {
+    dismissTapHint();
     setActiveTab("design");
     setDirectTarget("artwork");
     setIsSheetOpen(true);
   };
 
-  const handleTabClick = (tab: WeddingEditorTab) => {
-    if (isSheetOpen && activeTab === tab && directTarget === null) {
-      setIsSheetOpen(false);
-      onSave?.();
-    } else {
-      setActiveTab(tab);
-      setDirectTarget(null);
-      setIsSheetOpen(true);
-    }
-  };
-
   const handleCloseSheet = () => {
     setIsSheetOpen(false);
     setDirectTarget(null);
-    onSave?.();
   };
 
   const handleReplay = () => {
@@ -959,79 +1064,213 @@ export function WeddingStudio({
     setReplayKey((k) => k + 1);
   };
 
+  const customBlocks = event.customBlocks ?? [];
+  const handleAddPresetCustomBlock = (preset: BlockPresetDefinition) => {
+    const newBox = sanitizeCustomBlockInput({
+      title: isArabic ? preset.titleAr : preset.titleEn,
+      body: isArabic ? preset.bodyAr : preset.bodyEn,
+      icon: preset.icon,
+      boxStyle: preset.boxStyle,
+      align: "center",
+    });
+    update({ customBlocks: [...customBlocks, newBox] });
+  };
+  const handleAddCustomBox = (box: CustomBoxBlock) => {
+    update({ customBlocks: [...customBlocks, box] });
+  };
+  const handleToggleCustomBlock = (id: string) => {
+    update({
+      customBlocks: customBlocks.map((b) => (b.id === id ? { ...b, enabled: !b.enabled } : b)),
+    });
+  };
+  const handleMoveCustomBlock = (id: string, direction: -1 | 1) => {
+    const idx = customBlocks.findIndex((b) => b.id === id);
+    const target = idx + direction;
+    if (idx < 0 || target < 0 || target >= customBlocks.length) return;
+    const next = [...customBlocks];
+    [next[idx], next[target]] = [next[target], next[idx]];
+    update({ customBlocks: next });
+  };
+
+  const lifecycleBadge = resolveEventLifecycleBadge({
+    lifecycleStatus,
+    invitationPublishedAt,
+    hasUnpublishedChanges,
+  });
+
+  const handleUpdateLive = async () => {
+    setIsUpdatingLive(true);
+    try {
+      await onSave?.();
+      markPublished(event);
+    } finally {
+      setIsUpdatingLive(false);
+    }
+  };
+
+  const handleConfirmPublishLive = async () => {
+    setIsUpdatingLive(true);
+    try {
+      await onSave?.();
+      await onPublish?.();
+      markPublished(event);
+      setPublishSheetOpen(false);
+    } finally {
+      setIsUpdatingLive(false);
+    }
+  };
+
+  const statusPillLabel =
+    lifecycleBadge === "live"
+      ? t("statusLive")
+      : lifecycleBadge === "unpublished_edits"
+        ? t("statusUnpublishedEdits")
+        : lifecycleBadge === "ended"
+          ? t("statusEnded")
+          : t("statusDraft");
+
+  const statusPillClass =
+    lifecycleBadge === "live"
+      ? "bg-[#EBF5F0] text-[#1B6344]"
+      : lifecycleBadge === "unpublished_edits"
+        ? "bg-[#FFF3DC] text-[#8B5A12]"
+        : "bg-black/[0.06] text-[#4E5A54]";
+
   return (
-    <div className="wedding-studio wedding-studio--modern">
-      {/* Top Banner / Toolbar */}
-      <div className="wedding-studio-header">
-        <div className="wedding-studio-toolbar-left">
-          {overviewHref && (
-            <a
-              href={overviewHref}
-              onClick={(e) => {
-                if (onReturnToEvent) {
-                  e.preventDefault();
-                  onReturnToEvent();
-                }
-              }}
-              data-testid="link-back-to-overview-step"
-              className="focus-ring wedding-back-btn"
-            >
-              <ArrowLeft className={dir === 'rtl' ? 'rotate-180' : ''} size={14} />
-              <span>{t('weddingOverview')}</span>
-            </a>
-          )}
-          <span className="wedding-pill-badge">9:16</span>
-          <span className="wedding-hint-text">{w("tapToEdit")}</span>
-        </div>
-        <div className="wedding-studio-toolbar-right">
-          <button
-            type="button"
-            onClick={() => {
-              setEnvelopeDismissed(false);
-              setReplayEnvelope(true);
+    <div className="wedding-studio wedding-studio--modern apple-canvas-interactive" dir={dir}>
+      {/* Single 56px Frosted Top Bar */}
+      <div className="apple-glass sticky top-0 z-40 flex h-14 w-full items-center justify-between border-b border-black/[0.07] px-3 sm:px-5">
+        <div className="flex items-center gap-2 min-w-0">
+          <a
+            href="/dashboard"
+            onClick={(e) => {
+              if (onReturnToEvent && !eventId) {
+                e.preventDefault();
+                onReturnToEvent();
+              }
             }}
-            data-testid="button-preview-envelope"
-            aria-label={locale === 'ar' ? 'تجربة الظرف' : 'Preview Envelope'}
-            className="focus-ring wedding-toolbar-btn"
-            title={locale === 'ar' ? 'تجربة فتح الظرف الملكي' : 'Preview 3D Envelope'}
+            data-testid="link-back-to-overview-step"
+            aria-label={t("myEvents")}
+            className="apple-press flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-black/[0.04] text-[#17251F] hover:bg-black/[0.08]"
           >
-            <span>✉️ {locale === 'ar' ? 'تجربة الظرف' : 'Envelope'}</span>
-          </button>
-          <button
-            type="button"
-            onClick={handleReplay}
-            data-testid="button-replay-invitation"
-            aria-label={w("replay")}
-            className="focus-ring wedding-toolbar-btn"
-            title={w("replay")}
+            <ArrowLeft className={dir === "rtl" ? "rotate-180" : ""} size={18} />
+          </a>
+
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={handleUndo}
+              disabled={!canUndo}
+              aria-label={t("undo")}
+              data-testid="button-wedding-undo"
+              className="apple-press flex h-9 w-9 items-center justify-center rounded-full border border-black/[0.08] bg-white/85 text-[#17251F] hover:bg-white disabled:opacity-30"
+            >
+              <Undo2 size={15} />
+            </button>
+            <button
+              type="button"
+              onClick={handleRedo}
+              disabled={!canRedo}
+              aria-label={t("redo")}
+              data-testid="button-wedding-redo"
+              className="apple-press flex h-9 w-9 items-center justify-center rounded-full border border-black/[0.08] bg-white/85 text-[#17251F] hover:bg-white disabled:opacity-30"
+            >
+              <Redo2 size={15} />
+            </button>
+          </div>
+
+          <span
+            data-testid="wedding-studio-status-pill"
+            className={`hidden sm:inline-flex items-center rounded-full px-2.5 py-1 text-[11px] font-bold ${statusPillClass}`}
           >
-            <RotateCcw size={14} />
-            <span>{w("replay")}</span>
-          </button>
+            {statusPillLabel}
+          </span>
+        </div>
+
+        <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={() => setPreviewActive(true)}
             data-testid="button-preview-invitation-canvas"
             aria-label={t("previewInvitation")}
-            className="focus-ring wedding-toolbar-btn is-primary"
-            title={t("previewInvitation")}
+            className="apple-press flex h-10 items-center gap-1.5 rounded-full border border-black/[0.08] bg-white/85 px-3.5 text-xs font-semibold text-[#17251F] hover:bg-white"
           >
-            <Eye size={14} />
-            <span>{t("preview")}</span>
+            <Eye size={15} />
+            <span className="hidden sm:inline">{t("preview")}</span>
           </button>
-          {/* Backwards-compatibility hook for button-preview-invitation-step */}
-          <button
-            type="button"
-            onClick={() => setPreviewActive(true)}
-            data-testid="button-preview-invitation-step"
-            className="sr-only"
-            aria-hidden="true"
-            tabIndex={-1}
-          >
-            {t('previewInvitation')}
-          </button>
+
+          {lifecycleBadge === "draft" && (
+            <button
+              type="button"
+              onClick={() => setPublishSheetOpen(true)}
+              disabled={isUpdatingLive}
+              data-testid="button-publish-wedding"
+              className="apple-press flex h-10 items-center gap-1.5 rounded-full bg-[#0A2E23] px-4 text-xs font-bold text-white shadow-xs hover:brightness-110 disabled:opacity-40"
+            >
+              <Sparkles size={14} />
+              <span>{t("publishLive")}</span>
+            </button>
+          )}
+
+          {lifecycleBadge === "unpublished_edits" && (
+            <button
+              type="button"
+              onClick={() => void handleUpdateLive()}
+              disabled={isUpdatingLive}
+              data-testid="button-update-wedding-live"
+              className="apple-press flex h-10 items-center gap-1.5 rounded-full bg-[#0A2E23] px-4 text-xs font-bold text-white shadow-xs hover:brightness-110 disabled:opacity-40"
+            >
+              <Check size={14} />
+              <span>{isUpdatingLive ? t("saving") : t("updateLive")}</span>
+            </button>
+          )}
+
+          {lifecycleBadge === "live" && (
+            <a
+              href={eventId ? `/weddings/${encodeURIComponent(eventId)}/send` : overviewHref || "/dashboard"}
+              data-testid="button-share-wedding-live"
+              className="apple-press flex h-10 items-center gap-1.5 rounded-full bg-[#0A2E23] px-4 text-xs font-bold text-white shadow-xs hover:brightness-110"
+            >
+              <ExternalLink size={14} />
+              <span>{t("shareAction")}</span>
+            </a>
+          )}
         </div>
       </div>
+
+      {/* Calm Inline Bar when Live event has pending local edits */}
+      {lifecycleBadge === "unpublished_edits" && (
+        <div
+          data-testid="wedding-unpublished-edits-bar"
+          className="flex items-center justify-between gap-3 border-b border-[#D4AF37]/30 bg-[#FFF8E8] px-4 py-2 text-xs text-[#6B4A10]"
+        >
+          <span className="font-medium">{t("unpublishedBanner")}</span>
+          <button
+            type="button"
+            onClick={() => setDiscardConfirmOpen(true)}
+            data-testid="button-discard-wedding-edits"
+            className="apple-press shrink-0 rounded-full border border-[#6B4A10]/25 bg-white/80 px-3 py-1 text-[11px] font-bold text-[#6B4A10] hover:bg-white"
+          >
+            {t("discard")}
+          </button>
+        </div>
+      )}
+
+      {/* First-Visit Self-Cleaning Hint */}
+      {showTapHint && (
+        <div className="flex justify-center pt-2 px-4">
+          <button
+            type="button"
+            onClick={dismissTapHint}
+            data-testid="wedding-tap-to-edit-hint"
+            className="apple-glass apple-press inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 text-[11px] font-semibold text-[#0A2E23]"
+          >
+            <Sparkles size={12} className="text-[#8B7040]" aria-hidden="true" />
+            <span>{t("tapAnythingToEdit")}</span>
+            <X size={12} className="opacity-60" aria-hidden="true" />
+          </button>
+        </div>
+      )}
 
       {/* Main Studio View: Centered 9:16 Preview Canvas */}
       <div className="wedding-studio-main">
@@ -1085,60 +1324,126 @@ export function WeddingStudio({
         </div>
       </div>
 
-      {/* Floating Bottom Navigation Bar: 4 Tabs */}
-      <nav
-        className="wedding-bottom-tabs"
-        role="tablist"
-        aria-label={t("weddingStudio")}
-      >
+      {/* Bottom-Start Style Pill + Compact Replay */}
+      <div className="fixed bottom-4 start-4 z-30 flex items-center gap-2 apple-safe-bottom">
         <button
           type="button"
-          role="tab"
-          aria-selected={isSheetOpen && activeTab === "information"}
-          data-testid="tab-information"
-          className={`wedding-tab-btn ${isSheetOpen && activeTab === "information" ? "is-active" : ""}`}
-          onClick={() => handleTabClick("information")}
+          onClick={() => {
+            setActiveTab("design");
+            setDirectTarget(null);
+            setIsSheetOpen((open) => (activeTab === "design" ? !open : true));
+          }}
+          data-testid="button-wedding-style-pill"
+          className="apple-glass apple-press apple-tap-target inline-flex items-center gap-2 rounded-full px-4 py-2.5 text-xs font-bold text-[#0A2E23] shadow-lg"
         >
-          <FileText size={18} />
-          <span>{w("information")}</span>
+          <Palette size={15} className="text-[#8B7040]" aria-hidden="true" />
+          <span>{t("style")}</span>
         </button>
+        <button
+          type="button"
+          onClick={handleReplay}
+          data-testid="button-replay-invitation"
+          aria-label={w("replay")}
+          className="apple-glass apple-press flex h-11 w-11 items-center justify-center rounded-full text-[#0A2E23] shadow-lg"
+          title={w("replay")}
+        >
+          <RotateCcw size={15} aria-hidden="true" />
+        </button>
+      </div>
 
-        <button
-          type="button"
-          role="tab"
-          aria-selected={isSheetOpen && activeTab === "design"}
-          data-testid="tab-design"
-          className={`wedding-tab-btn ${isSheetOpen && activeTab === "design" ? "is-active" : ""}`}
-          onClick={() => handleTabClick("design")}
-        >
-          <Palette size={18} />
-          <span>{w("design")}</span>
-        </button>
+      {/* Signature Floating Rolling-Out Blocks Rail */}
+      <FloatingBlocksRail
+        open={blocksRailOpen}
+        onOpenChange={setBlocksRailOpen}
+        blocks={customBlocks.map((b) => ({
+          id: b.id,
+          title: b.title,
+          enabled: b.enabled,
+          icon: b.icon,
+        }))}
+        onToggleVisibility={handleToggleCustomBlock}
+        onMoveBlock={handleMoveCustomBlock}
+        onEditBlock={() => {
+          setActiveTab("information");
+          setDirectTarget("principals");
+          setIsSheetOpen(true);
+        }}
+        onAddBlock={() => setAddBlockOpen(true)}
+        dir={dir}
+        labels={{
+          blocks: t("blocksLabel"),
+          addBlock: t("addBlockLabel"),
+          close: t("closeMenu"),
+          moveUp: t("moveUp"),
+          moveDown: t("moveDown"),
+          show: isArabic ? "إظهار" : "Show",
+          hide: isArabic ? "إخفاء" : "Hide",
+          noBlocks: isArabic ? "لا توجد صناديق مضافة بعد" : "No custom blocks yet",
+        }}
+      />
 
-        <button
-          type="button"
-          role="tab"
-          aria-selected={isSheetOpen && activeTab === "motion"}
-          data-testid="tab-motion"
-          className={`wedding-tab-btn ${isSheetOpen && activeTab === "motion" ? "is-active" : ""}`}
-          onClick={() => handleTabClick("motion")}
-        >
-          <Sparkles size={18} />
-          <span>{w("motion")}</span>
-        </button>
+      {/* + Add Block Modal (Presets + Custom Box) */}
+      <AddBlockModal
+        open={addBlockOpen}
+        onClose={() => setAddBlockOpen(false)}
+        onAddPreset={handleAddPresetCustomBlock}
+        onAddCustomBox={handleAddCustomBox}
+        isArabic={isArabic}
+        dir={dir}
+        themePreview={{
+          backgroundColor: event.style.backgroundColor || "#0C2D24",
+          primaryColor: "#FFFFFF",
+          accentColor: event.style.accentColor || "#D4AF37",
+        }}
+      />
 
-        <button
-          type="button"
-          role="tab"
-          aria-selected={isSheetOpen && activeTab === "more"}
-          data-testid="tab-more"
-          className={`wedding-tab-btn ${isSheetOpen && activeTab === "more" ? "is-active" : ""}`}
-          onClick={() => handleTabClick("more")}
+      {/* 1-Step Publish Live Sheet */}
+      <PublishSheetModal
+        open={publishSheetOpen}
+        onClose={() => setPublishSheetOpen(false)}
+        onConfirmPublish={() => void handleConfirmPublishLive()}
+        isPublishing={isUpdatingLive}
+        isArabic={isArabic}
+        dir={dir}
+      />
+
+      {/* Discard Confirmation Sheet */}
+      {discardConfirmOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 p-0 sm:items-center sm:p-4 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setDiscardConfirmOpen(false);
+          }}
         >
-          <Sliders size={18} />
-          <span>{w("more")}</span>
-        </button>
-      </nav>
+          <div className="w-full max-w-sm rounded-t-[28px] sm:rounded-[28px] border border-black/10 bg-[#FAF8F4] p-5 text-[#17251F] shadow-2xl apple-safe-bottom">
+            <div className="apple-sheet-handle mb-3 sm:hidden" />
+            <h3 className="text-base font-bold text-[#0A2E23]">{t("discardConfirmTitle")}</h3>
+            <p className="mt-1.5 text-xs text-[#5A6560]">{t("discardConfirmBody")}</p>
+            <div className="mt-5 flex gap-2">
+              <button
+                type="button"
+                onClick={() => setDiscardConfirmOpen(false)}
+                className="apple-press flex-1 rounded-2xl border border-black/10 bg-white py-2.5 text-xs font-bold text-[#17251F]"
+              >
+                {t("cancel")}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  discardChanges();
+                  setDiscardConfirmOpen(false);
+                }}
+                data-testid="confirm-discard-wedding-edits"
+                className="apple-press flex-1 rounded-2xl bg-[#8c302b] py-2.5 text-xs font-bold text-white"
+              >
+                {t("discard")}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Optional 3D Luxury Couple Monogram Wax Seal Envelope Opener */}
       {(event.enableEnvelopeOpener || replayEnvelope) && !envelopeDismissed && (
@@ -1182,7 +1487,7 @@ export function WeddingStudio({
         onSelectBlock={setSelectedBlock}
       />
 
-      {/* Existing Full Preview Modal Dialog — Preserved intact */}
+      {/* True Full-Screen Guest Preview */}
       {isPreviewActive && (
         <div
           data-testid="wedding-preview-modal"
@@ -1191,38 +1496,18 @@ export function WeddingStudio({
           aria-label={t('previewInvitation')}
           className="fixed inset-0 z-50 flex flex-col bg-[#0C2D24] text-white"
         >
-          <header className="flex items-center justify-between border-b border-white/10 bg-[#0A2E23] px-5 py-3 sm:px-8">
-            <div className="flex items-center gap-3">
-              <button
-                type="button"
-                onClick={() => setPreviewActive(false)}
-                data-testid="button-return-to-editor"
-                className="focus-ring inline-flex min-h-10 items-center gap-2 rounded-full border border-white/20 bg-white/10 px-4 py-2 text-xs font-semibold text-white transition hover:bg-white/20"
-              >
-                <ArrowLeft className={dir === 'rtl' ? 'rotate-180' : ''} size={14} />
-                {t('returnToEditor')}
-              </button>
-              <span className="hidden text-xs text-white/60 sm:inline">
-                {event.groomName && event.brideName ? `${event.groomName} & ${event.brideName}` : t('weddingInvitation')}
-              </span>
-            </div>
-            {overviewHref && (
-              <a
-                href={overviewHref}
-                onClick={(e) => {
-                  if (onReturnToEvent) {
-                    e.preventDefault();
-                    onReturnToEvent();
-                  }
-                }}
-                data-testid="link-back-to-overview-preview"
-                className="focus-ring text-xs text-[var(--qr-gold)] hover:underline"
-              >
-                {t('weddingOverview')}
-              </a>
-            )}
-          </header>
-          <main className="relative flex flex-1 items-center justify-center overflow-auto p-4 sm:p-6">
+          <div className="fixed inset-x-0 top-4 z-50 flex justify-center pointer-events-none">
+            <button
+              type="button"
+              onClick={() => setPreviewActive(false)}
+              data-testid="button-return-to-editor"
+              className="apple-glass apple-press apple-tap-target pointer-events-auto inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-xs font-bold text-[#0A2E23] shadow-xl"
+            >
+              <X size={15} aria-hidden="true" />
+              <span>{t('exitPreview')}</span>
+            </button>
+          </div>
+          <main className="relative flex flex-1 items-center justify-center overflow-auto p-4 pt-16 sm:p-6">
             <div className="w-full max-w-[420px] aspect-[9/16] max-h-[88dvh] rounded-3xl overflow-hidden shadow-2xl border border-white/10 bg-black">
               <WeddingInvitationRenderer
                 key={`modal-${event.presentation.motionPresetId}`}

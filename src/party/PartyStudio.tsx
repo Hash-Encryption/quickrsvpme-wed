@@ -86,9 +86,22 @@ import {
   SAUDI_LUXURY_PALETTES,
   type ExtractedPalette,
 } from '../utils/brandColorExtractor.ts';
+import { useLocalDraftHistory } from '../app/useLocalDraftHistory.ts';
+import { resolveEventLifecycleBadge } from '../app/lifecycleStatus.ts';
+import { FloatingBlocksRail } from '../components/FloatingBlocksRail.tsx';
+import { AddBlockModal } from '../components/AddBlockModal.tsx';
+import { PublishSheetModal } from '../components/PublishSheetModal.tsx';
+import {
+  customBoxToStudioBlock,
+  type BlockPresetDefinition,
+  type CustomBoxBlock,
+} from '../utils/customBlocks.ts';
 
 export type PartyStudioProps = {
   embedded?: boolean;
+  eventId?: string;
+  lifecycleStatus?: 'planning' | 'active' | 'ended' | 'archived' | 'cancelled';
+  invitationPublishedAt?: string | null;
   initialEvent: PartyEventData;
   initialBlocks: StudioBlock[];
   invitationLocale: InvitationLocale;
@@ -108,7 +121,7 @@ export type PartyStudioProps = {
   draftTitle?: string;
 };
 
-type DrawerTab = 'info' | 'design' | 'sections' | 'edit-block' | 'add-block' | null;
+type DrawerTab = 'info' | 'design' | 'rsvp' | 'edit-block' | null;
 
 type HistorySnapshot = {
   event: PartyEventData;
@@ -202,6 +215,9 @@ const LUXURY_BG_PRESETS = [
 
 export function PartyStudio({
   embedded = false,
+  eventId,
+  lifecycleStatus = 'planning',
+  invitationPublishedAt = null,
   initialEvent,
   initialBlocks,
   invitationLocale: initialLocale,
@@ -212,7 +228,7 @@ export function PartyStudio({
   isPublishing = false,
   saveStatus = 'saved',
   storageAvailable = true,
-  backHref = '/planner/party',
+  backHref = '/dashboard',
   backLabel,
   draftTitle,
 }: PartyStudioProps) {
@@ -221,56 +237,87 @@ export function PartyStudio({
 
   const isArabic = appLocale === 'ar';
 
-  // Primary State
-  const [event, setEvent] = useState<PartyEventData>(initialEvent);
-  const [blocks, setBlocks] = useState<StudioBlock[]>(initialBlocks);
-  const [invitationLocale, setInvitationLocale] = useState<InvitationLocale>(initialLocale);
+  const initialSnapshot = useMemo<HistorySnapshot>(
+    () => ({
+      event: initialEvent,
+      blocks: initialBlocks,
+      invitationLocale: initialLocale,
+    }),
+    [initialEvent, initialBlocks, initialLocale]
+  );
+
+  const {
+    draft,
+    canUndo,
+    canRedo,
+    hasUnpublishedChanges,
+    applyEdit,
+    undo: handleUndo,
+    redo: handleRedo,
+    discardChanges,
+    markPublished,
+  } = useLocalDraftHistory<HistorySnapshot>({
+    eventId: eventId || 'party-studio-draft',
+    initialPublished: initialSnapshot,
+  });
+
+  const event = draft.event;
+  const blocks = draft.blocks;
+  const invitationLocale = draft.invitationLocale;
+
+  const setInvitationLocale = useCallback(
+    (nextLocale: InvitationLocale) => {
+      applyEdit((curr) => ({ ...curr, invitationLocale: nextLocale }));
+    },
+    [applyEdit]
+  );
 
   // View Mode: Invitation Card vs. VIP Gate Pass
   const [viewMode, setViewMode] = useState<'invitation' | 'pass'>('invitation');
 
-  // Undo / Redo Stacks (Max 25)
-  const historyRef = useRef<{ past: HistorySnapshot[]; future: HistorySnapshot[] }>({
-    past: [],
-    future: [],
-  });
-  const [canUndo, setCanUndo] = useState(false);
-  const [canRedo, setCanRedo] = useState(false);
-
-  // Active Contextual Drawer
+  // Active Contextual Drawer & Overlays
   const [activeTab, setActiveTab] = useState<DrawerTab>(null);
   const [selectedBlockId, setSelectedBlockId] = useState<string | null>(null);
+  const [blocksRailOpen, setBlocksRailOpen] = useState(false);
+  const [addBlockOpen, setAddBlockOpen] = useState(false);
+  const [publishSheetOpen, setPublishSheetOpen] = useState(false);
+  const [discardConfirmOpen, setDiscardConfirmOpen] = useState(false);
+  const [isUpdatingLive, setIsUpdatingLive] = useState(false);
   const [isPreviewOnly, setIsPreviewOnly] = useState(false);
+  const [showTapHint, setShowTapHint] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      return window.localStorage.getItem('qr:hint:tap-card:dismissed') !== '1';
+    } catch {
+      return true;
+    }
+  });
+  const dismissTapHint = useCallback(() => {
+    setShowTapHint(false);
+    try {
+      window.localStorage.setItem('qr:hint:tap-card:dismissed', '1');
+    } catch {
+      // Ignore
+    }
+  }, []);
+
   const [isExtractingColors, setIsExtractingColors] = useState(false);
   const [autoRemoveWhiteBg, setAutoRemoveWhiteBg] = useState(true);
   const [rawLogoUrl, setRawLogoUrl] = useState<string | null>(initialEvent.logoUrl || null);
   const [extractedPalette, setExtractedPalette] = useState<ExtractedPalette | null>(null);
   const [replayEnvelope, setReplayEnvelope] = useState(false);
-  const [isDesktop, setIsDesktop] = useState(() => {
-    if (typeof window === 'undefined') return false;
-    return window.innerWidth >= 1024;
-  });
 
+  const currentTab: DrawerTab = activeTab;
+
+  // Esc key closes contextual sheet
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const mq = window.matchMedia('(min-width: 1024px)');
-    const update = (e: MediaQueryListEvent | MediaQueryList) => setIsDesktop(e.matches);
-    setIsDesktop(mq.matches);
-    mq.addEventListener('change', update);
-    return () => mq.removeEventListener('change', update);
-  }, []);
-
-  const currentTab: DrawerTab = activeTab || (isDesktop ? 'info' : null);
-
-  // Sync props when initial changes externally
-  useEffect(() => {
-    setEvent(initialEvent);
-    setBlocks(initialBlocks);
-    setInvitationLocale(initialLocale);
-    if (initialEvent.logoUrl && !rawLogoUrl) {
-      setRawLogoUrl(initialEvent.logoUrl);
-    }
-  }, [initialEvent, initialBlocks, initialLocale, rawLogoUrl]);
+    if (!currentTab) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setActiveTab(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [currentTab]);
 
   const canvasContainerRef = useRef<HTMLDivElement>(null);
 
@@ -289,54 +336,6 @@ export function PartyStudio({
       return () => clearTimeout(timer);
     }
   }, [currentTab, selectedBlockId]);
-
-  // Helper to push history snapshot
-  const pushHistory = useCallback(
-    (nextEvent: PartyEventData, nextBlocks: StudioBlock[], nextLocale: InvitationLocale) => {
-      historyRef.current.past.push({
-        event: structuredClone(event),
-        blocks: structuredClone(blocks),
-        invitationLocale,
-      });
-      if (historyRef.current.past.length > 25) historyRef.current.past.shift();
-      historyRef.current.future = [];
-      setCanUndo(true);
-      setCanRedo(false);
-    },
-    [event, blocks, invitationLocale]
-  );
-
-  const handleUndo = useCallback(() => {
-    if (historyRef.current.past.length === 0) return;
-    const previous = historyRef.current.past.pop()!;
-    historyRef.current.future.push({
-      event: structuredClone(event),
-      blocks: structuredClone(blocks),
-      invitationLocale,
-    });
-    setEvent(previous.event);
-    setBlocks(previous.blocks);
-    setInvitationLocale(previous.invitationLocale);
-    setCanUndo(historyRef.current.past.length > 0);
-    setCanRedo(true);
-    void onSave?.(previous.event, previous.blocks, previous.invitationLocale);
-  }, [event, blocks, invitationLocale, onSave]);
-
-  const handleRedo = useCallback(() => {
-    if (historyRef.current.future.length === 0) return;
-    const next = historyRef.current.future.pop()!;
-    historyRef.current.past.push({
-      event: structuredClone(event),
-      blocks: structuredClone(blocks),
-      invitationLocale,
-    });
-    setEvent(next.event);
-    setBlocks(next.blocks);
-    setInvitationLocale(next.invitationLocale);
-    setCanUndo(true);
-    setCanRedo(historyRef.current.future.length > 0);
-    void onSave?.(next.event, next.blocks, next.invitationLocale);
-  }, [event, blocks, invitationLocale, onSave]);
 
   // Keyboard shortcut listener for Undo/Redo
   useEffect(() => {
@@ -358,109 +357,82 @@ export function PartyStudio({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [handleUndo, handleRedo]);
 
-  // Mutator helpers
-  const updateEventFields = (patch: Partial<PartyEventData>) => {
-    pushHistory(event, blocks, invitationLocale);
-    const updated = { ...event, ...patch };
-    setEvent(updated);
-    void onSave?.(updated, blocks, invitationLocale);
-  };
+  // Mutator helpers (local-first; remote writes occur ONLY on Publish Live / Update Live)
+  const updateEventFields = useCallback(
+    (patch: Partial<PartyEventData>) => {
+      applyEdit((curr) => ({ ...curr, event: { ...curr.event, ...patch } }));
+    },
+    [applyEdit]
+  );
 
   const handleTemplateSwitch = (tplId: PartyTemplateId) => {
-    pushHistory(event, blocks, invitationLocale);
-    const updated = changePartyTemplate(event, tplId);
-    const updatedBlocks = getTemplateDefaultBlocks(tplId, blocks);
-    setEvent(updated);
-    setBlocks(updatedBlocks);
-    void onSave?.(updated, updatedBlocks, invitationLocale);
+    applyEdit((curr) => ({
+      ...curr,
+      event: changePartyTemplate(curr.event, tplId),
+      blocks: getTemplateDefaultBlocks(tplId, curr.blocks),
+    }));
   };
 
   const handleStyleSwitch = (styleId: string) => {
-    pushHistory(event, blocks, invitationLocale);
-    const updated = changePartyStyle(event, styleId);
-    setEvent(updated);
-    void onSave?.(updated, blocks, invitationLocale);
-  };
-
-  // 1-Tap Blueprint Application
-  const handleApplyBlueprint = (bp: OccasionBlueprint) => {
-    pushHistory(event, blocks, invitationLocale);
-
-    const updatedEvent: PartyEventData = {
-      ...event,
-      occasionPresetId: bp.id,
-      templateId: bp.templateId,
-      styleId: bp.styleId,
-      title: isArabic ? bp.titleAr : bp.titleEn,
-      subtitle: isArabic ? bp.subtitleAr : bp.subtitleEn,
-      invitationWording: isArabic ? bp.wordingAr : bp.wordingEn,
-      badgeText: isArabic ? bp.badgeTextAr : bp.badgeTextEn,
-      etiquetteBadges: isArabic ? bp.etiquetteBadgesAr ?? [] : bp.etiquetteBadgesEn ?? [],
-      backgroundColor: null,
-      primaryColor: null,
-      accentColor: null,
-    };
-
-    // Enable recommended sections for clean luxury layout
-    const updatedBlocks = blocks.map((b) => ({
-      ...b,
-      enabled: bp.recommendedBlockKeys.includes(b.key),
+    applyEdit((curr) => ({
+      ...curr,
+      event: changePartyStyle(curr.event, styleId),
     }));
-
-    setEvent(updatedEvent);
-    setBlocks(updatedBlocks);
-    void onSave?.(updatedEvent, updatedBlocks, invitationLocale);
   };
 
   // Block management
   const handleMoveBlock = (index: number, direction: -1 | 1) => {
-    const target = index + direction;
-    if (target < 0 || target >= blocks.length) return;
-    pushHistory(event, blocks, invitationLocale);
-    const nextBlocks = [...blocks];
-    [nextBlocks[index], nextBlocks[target]] = [nextBlocks[target], nextBlocks[index]];
-    setBlocks(nextBlocks);
-    void onSave?.(event, nextBlocks, invitationLocale);
+    applyEdit((curr) => {
+      const target = index + direction;
+      if (target < 0 || target >= curr.blocks.length) return curr;
+      const nextBlocks = [...curr.blocks];
+      [nextBlocks[index], nextBlocks[target]] = [nextBlocks[target], nextBlocks[index]];
+      return { ...curr, blocks: nextBlocks };
+    });
+  };
+
+  const handleMoveBlockById = (id: string, direction: -1 | 1) => {
+    const idx = blocks.findIndex((b) => b.id === id);
+    if (idx >= 0) handleMoveBlock(idx, direction);
   };
 
   const handleToggleBlock = (id: string) => {
-    pushHistory(event, blocks, invitationLocale);
-    const nextBlocks = blocks.map((b) => (b.id === id ? { ...b, enabled: !b.enabled } : b));
-    setBlocks(nextBlocks);
-    void onSave?.(event, nextBlocks, invitationLocale);
+    applyEdit((curr) => ({
+      ...curr,
+      blocks: curr.blocks.map((b) => (b.id === id ? { ...b, enabled: !b.enabled } : b)),
+    }));
   };
 
   const handleDuplicateBlock = (id: string) => {
     const idx = blocks.findIndex((b) => b.id === id);
     if (idx < 0) return;
-    pushHistory(event, blocks, invitationLocale);
-    const nextBlocks = [...blocks];
     const clone: StudioBlock = {
       ...structuredClone(blocks[idx]),
       id: crypto.randomUUID(),
       label: `${blocks[idx].label} (${isArabic ? 'نسخة' : 'Copy'})`,
     };
-    nextBlocks.splice(idx + 1, 0, clone);
-    setBlocks(nextBlocks);
+    applyEdit((curr) => {
+      const nextBlocks = [...curr.blocks];
+      nextBlocks.splice(idx + 1, 0, clone);
+      return { ...curr, blocks: nextBlocks };
+    });
     setSelectedBlockId(clone.id);
     setActiveTab('edit-block');
-    void onSave?.(event, nextBlocks, invitationLocale);
   };
 
   const handleDeleteBlock = (id: string) => {
     if (!window.confirm(t('confirmDelete'))) return;
-    pushHistory(event, blocks, invitationLocale);
-    const nextBlocks = blocks.filter((b) => b.id !== id);
-    setBlocks(nextBlocks);
+    applyEdit((curr) => ({
+      ...curr,
+      blocks: curr.blocks.filter((b) => b.id !== id),
+    }));
     if (selectedBlockId === id) {
       setSelectedBlockId(null);
-      if (activeTab === 'edit-block') setActiveTab('sections');
+      if (activeTab === 'edit-block') setActiveTab(null);
     }
-    void onSave?.(event, nextBlocks, invitationLocale);
   };
 
   const handleAddBlock = (key: BlockKey) => {
-    pushHistory(event, blocks, invitationLocale);
     const newBlock: StudioBlock = {
       id: crypto.randomUUID(),
       key,
@@ -479,32 +451,90 @@ export function PartyStudio({
         customLayout: key === 'text' ? 'editorial-card' : undefined,
       },
     };
-    const nextBlocks = [...blocks, newBlock];
-    setBlocks(nextBlocks);
+    applyEdit((curr) => ({ ...curr, blocks: [...curr.blocks, newBlock] }));
     setSelectedBlockId(newBlock.id);
     setActiveTab('edit-block');
-    void onSave?.(event, nextBlocks, invitationLocale);
+  };
+
+  const handleAddPresetBlock = (preset: BlockPresetDefinition) => {
+    const newBlock: StudioBlock = {
+      id: crypto.randomUUID(),
+      key: preset.partyKey,
+      enabled: true,
+      label: isArabic ? preset.titleAr : preset.titleEn,
+      eyebrow: preset.partyKey.toUpperCase(),
+      content: {
+        heading: isArabic ? preset.titleAr : preset.titleEn,
+        note: isArabic ? preset.bodyAr : preset.bodyEn,
+        icon: preset.icon,
+        boxStyle: preset.boxStyle,
+      },
+    };
+    applyEdit((curr) => ({ ...curr, blocks: [...curr.blocks, newBlock] }));
+  };
+
+  const handleAddCustomBox = (box: CustomBoxBlock) => {
+    const newBlock = customBoxToStudioBlock(box, isArabic);
+    applyEdit((curr) => ({ ...curr, blocks: [...curr.blocks, newBlock] }));
   };
 
   const handleUpdateBlockContent = (id: string, patch: Partial<BlockContent>) => {
-    pushHistory(event, blocks, invitationLocale);
-    const nextBlocks = blocks.map((b) =>
-      b.id === id ? { ...b, content: { ...b.content, ...patch } } : b
-    );
-    setBlocks(nextBlocks);
-    void onSave?.(event, nextBlocks, invitationLocale);
+    applyEdit((curr) => ({
+      ...curr,
+      blocks: curr.blocks.map((b) =>
+        b.id === id ? { ...b, content: { ...b.content, ...patch } } : b
+      ),
+    }));
   };
 
-  // Direct selection from Preview
+  // Explicit remote publish / update
+  const lifecycleBadge = resolveEventLifecycleBadge({
+    lifecycleStatus,
+    invitationPublishedAt,
+    hasUnpublishedChanges,
+  });
+
+  const handleUpdateLive = async () => {
+    if (!onSave) return;
+    setIsUpdatingLive(true);
+    try {
+      await onSave(event, blocks, invitationLocale);
+      markPublished({ event, blocks, invitationLocale });
+    } finally {
+      setIsUpdatingLive(false);
+    }
+  };
+
+  const handleConfirmPublishLive = async () => {
+    setIsUpdatingLive(true);
+    try {
+      if (onSave) {
+        await onSave(event, blocks, invitationLocale);
+      }
+      if (onPublish) {
+        await onPublish();
+      }
+      markPublished({ event, blocks, invitationLocale });
+      setPublishSheetOpen(false);
+    } finally {
+      setIsUpdatingLive(false);
+    }
+  };
+
+  // Direct selection from Canvas
   const handleSelectBlockFromPreview = (id: string) => {
+    dismissTapHint();
     setSelectedBlockId(id);
     setActiveTab('edit-block');
   };
 
   const handleSelectSectionFromPreview = (sec: string) => {
+    dismissTapHint();
     setSelectedBlockId(null);
     if (sec === 'design') {
       setActiveTab('design');
+    } else if (sec === 'rsvp') {
+      setActiveTab('rsvp');
     } else {
       setActiveTab('info');
     }
@@ -648,196 +678,192 @@ export function PartyStudio({
       : mixColors(activeBg, '#000000', 0.05);
   }, [event.backgroundColor, activeBg, isDarkCanvas, activeStyle.surfaceColor]);
 
+  const statusPillLabel =
+    lifecycleBadge === 'live'
+      ? t('statusLive')
+      : lifecycleBadge === 'unpublished_edits'
+        ? t('statusUnpublishedEdits')
+        : lifecycleBadge === 'ended'
+          ? t('statusEnded')
+          : t('statusDraft');
+
+  const statusPillClass =
+    lifecycleBadge === 'live'
+      ? 'bg-[#EBF5F0] text-[#1B6344]'
+      : lifecycleBadge === 'unpublished_edits'
+        ? 'bg-[#FFF3DC] text-[#8B5A12]'
+        : 'bg-black/[0.06] text-[#4E5A54]';
+
   return (
     <div
-      className="flex min-h-[100dvh] flex-col bg-[#FAF7F2] text-[#17251F] font-sans select-none"
+      className="apple-dvh apple-canvas-interactive flex flex-col bg-[#FAF7F2] text-[#17251F] font-sans"
       dir={dir}
     >
-      {/* 1. ZONE A1: Single 56px Frosted App Bar */}
-      <header className="sticky top-0 z-40 flex h-14 w-full items-center justify-between border-b border-[#D4AF37]/35 bg-[#FAF7F2]/90 px-3 sm:px-6 backdrop-blur-md">
-        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-          <Link
-            href={backHref}
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-black/[0.04] text-[#17251F] transition hover:bg-black/[0.08] active:scale-95"
-            aria-label={backLabel || (isArabic ? 'رجوع' : 'Back')}
-          >
-            {dir === 'rtl' ? <ArrowRight size={18} /> : <ArrowLeft size={18} />}
-          </Link>
-
-          <div className="min-w-0">
-            <h1 className="truncate text-xs sm:text-sm font-semibold text-[#17251F]">
-              {draftTitle || event.title || (isArabic ? 'حفلة جديدة' : 'Untitled Party')}
-            </h1>
-            <div className="flex items-center gap-1.5 text-[11px] text-[#2D2421]/60">
-              <span className="h-1.5 w-1.5 rounded-full bg-[#1B6B46]" />
-              <span>
-                {saveStatus === 'saving'
-                  ? (isArabic ? 'جاري الحفظ...' : 'Saving...')
-                  : saveStatus === 'error'
-                  ? (isArabic ? 'تعذر الحفظ' : 'Error saving')
-                  : (isArabic ? 'تم الحفظ' : 'Saved')}
-              </span>
-            </div>
-          </div>
-        </div>
-
-        {/* Action Controls: Undo/Redo + Preview + Publish */}
-        <div className="flex items-center gap-1.5 sm:gap-2">
-          {/* Undo / Redo */}
-          <div className="hidden sm:flex items-center gap-1 border-e border-[#D4AF37]/30 pe-2 me-1">
-            <button
-              type="button"
-              onClick={handleUndo}
-              disabled={!canUndo}
-              aria-label={t('undo')}
-              className="flex h-8 w-8 items-center justify-center rounded-full border border-black/[0.08] bg-white/80 text-[#17251F] transition hover:bg-white disabled:opacity-30"
-              title="Undo (Ctrl+Z)"
-            >
-              <Undo2 size={14} />
-            </button>
-            <button
-              type="button"
-              onClick={handleRedo}
-              disabled={!canRedo}
-              aria-label={t('redo')}
-              className="flex h-8 w-8 items-center justify-center rounded-full border border-black/[0.08] bg-white/80 text-[#17251F] transition hover:bg-white disabled:opacity-30"
-              title="Redo (Ctrl+Y)"
-            >
-              <Redo2 size={14} />
-            </button>
-          </div>
-
-          {/* Language Switch */}
-          <AppLanguageControl />
-
-          {/* Toggle Preview Only */}
+      {/* TRUE FULL-SCREEN GUEST PREVIEW EXIT PILL */}
+      {isPreviewOnly && (
+        <div className="fixed inset-x-0 top-4 z-50 flex justify-center pointer-events-none">
           <button
             type="button"
-            onClick={() => setIsPreviewOnly(!isPreviewOnly)}
-            data-testid="button-preview-mode"
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-xs font-semibold transition ${
-              isPreviewOnly
-                ? 'border-[#0A2E23] bg-[#0A2E23] text-white'
-                : 'border-black/[0.08] bg-white/80 text-[#17251F] hover:bg-white'
-            }`}
+            onClick={() => setIsPreviewOnly(false)}
+            data-testid="button-exit-preview"
+            className="apple-glass apple-press apple-tap-target pointer-events-auto inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-xs font-bold text-[#0A2E23] shadow-xl"
           >
-            {isPreviewOnly ? <Edit3 size={13} /> : <Eye size={13} />}
-            <span className="hidden sm:inline">
-              {isPreviewOnly ? t('edit') : t('previewTab')}
+            <X size={15} aria-hidden="true" />
+            <span>{t('exitPreview')}</span>
+          </button>
+        </div>
+      )}
+
+      {/* 1. SINGLE 56px FROSTED TOP BAR */}
+      {!isPreviewOnly && (
+        <header className="apple-glass sticky top-0 z-40 flex h-14 w-full items-center justify-between border-b border-black/[0.07] px-3 sm:px-5">
+          <div className="flex items-center gap-2 min-w-0">
+            <Link
+              href={backHref || '/dashboard'}
+              className="apple-press flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-black/[0.04] text-[#17251F] hover:bg-black/[0.08]"
+              aria-label={backLabel || t('myEvents')}
+            >
+              {dir === 'rtl' ? <ArrowRight size={18} /> : <ArrowLeft size={18} />}
+            </Link>
+
+            {/* Undo / Redo */}
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={handleUndo}
+                disabled={!canUndo}
+                aria-label={t('undo')}
+                data-testid="button-undo"
+                className="apple-press flex h-9 w-9 items-center justify-center rounded-full border border-black/[0.08] bg-white/85 text-[#17251F] hover:bg-white disabled:opacity-30"
+                title={t('undo')}
+              >
+                <Undo2 size={15} />
+              </button>
+              <button
+                type="button"
+                onClick={handleRedo}
+                disabled={!canRedo}
+                aria-label={t('redo')}
+                data-testid="button-redo"
+                className="apple-press flex h-9 w-9 items-center justify-center rounded-full border border-black/[0.08] bg-white/85 text-[#17251F] hover:bg-white disabled:opacity-30"
+                title={t('redo')}
+              >
+                <Redo2 size={15} />
+              </button>
+            </div>
+
+            {/* Status Pill */}
+            <span
+              data-testid="studio-status-pill"
+              className={`hidden sm:inline-flex items-center rounded-full px-2.5 py-1 text-[11px] font-bold ${statusPillClass}`}
+            >
+              {statusPillLabel}
             </span>
-          </button>
+          </div>
 
-          {/* Publish Button */}
-          {onPublish && (
+          {/* Right Controls: Preview (👁) + Single Primary CTA */}
+          <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={onPublish}
-              disabled={isPublishing || !publishAllowed}
-              data-testid="button-publish-party"
-              className="flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[#0A2E23] text-white text-xs font-bold hover:brightness-110 disabled:opacity-40 transition shadow-xs"
+              onClick={() => {
+                setActiveTab(null);
+                setBlocksRailOpen(false);
+                setIsPreviewOnly(true);
+              }}
+              data-testid="button-preview-mode"
+              aria-label={t('preview')}
+              className="apple-press flex h-10 items-center gap-1.5 rounded-full border border-black/[0.08] bg-white/85 px-3.5 text-xs font-semibold text-[#17251F] hover:bg-white"
             >
-              <PartyPopper size={13} />
-              <span>{publishLabel || t('publishDraft')}</span>
+              <Eye size={15} />
+              <span className="hidden sm:inline">{t('preview')}</span>
             </button>
-          )}
-        </div>
-      </header>
 
-      {/* 2. ZONE A2: Card vs. VIP Gate Pass Switcher */}
-      <div className="w-full max-w-md mx-auto px-4 pt-3 flex justify-center">
-        <div className="inline-flex items-center p-1 rounded-full bg-black/[0.05] border border-[#D4AF37]/30 shadow-inner">
-          <button
-            type="button"
-            onClick={() => setViewMode('invitation')}
-            data-testid="tab-view-invitation"
-            className={`flex items-center gap-2 px-4 py-1.5 rounded-full text-xs font-semibold transition ${
-              viewMode === 'invitation'
-                ? 'bg-[#0A2E23] text-white shadow-xs'
-                : 'text-[#2D2421]/70 hover:text-[#0A2E23]'
-            }`}
-          >
-            <span>💌</span>
-            <span>{isArabic ? 'بطاقة الدعوة' : 'Invitation Card'}</span>
-          </button>
+            {lifecycleBadge === 'draft' && (
+              <button
+                type="button"
+                onClick={() => setPublishSheetOpen(true)}
+                disabled={isPublishing || isUpdatingLive || !publishAllowed}
+                data-testid="button-publish-party"
+                className="apple-press flex h-10 items-center gap-1.5 rounded-full bg-[#0A2E23] px-4 text-xs font-bold text-white shadow-xs hover:brightness-110 disabled:opacity-40"
+              >
+                <Sparkles size={14} />
+                <span>{t('publishLive')}</span>
+              </button>
+            )}
 
-          <button
-            type="button"
-            onClick={() => setViewMode('pass')}
-            data-testid="tab-view-pass"
-            className={`flex items-center gap-2 px-4 py-1.5 rounded-full text-xs font-semibold transition ${
-              viewMode === 'pass'
-                ? 'bg-[#0A2E23] text-white shadow-xs'
-                : 'text-[#2D2421]/70 hover:text-[#0A2E23]'
-            }`}
-          >
-            <span>🎟️</span>
-            <span>{isArabic ? 'بطاقة الدخول QR' : 'VIP Gate Pass'}</span>
-          </button>
-        </div>
-      </div>
+            {lifecycleBadge === 'unpublished_edits' && (
+              <button
+                type="button"
+                onClick={() => void handleUpdateLive()}
+                disabled={isUpdatingLive}
+                data-testid="button-update-live"
+                className="apple-press flex h-10 items-center gap-1.5 rounded-full bg-[#0A2E23] px-4 text-xs font-bold text-white shadow-xs hover:brightness-110 disabled:opacity-40"
+              >
+                <Check size={14} />
+                <span>{isUpdatingLive ? t('saving') : t('updateLive')}</span>
+              </button>
+            )}
 
-      {/* 3. ZONE B1: Streamlined Quick Fill Example Bar */}
-      <div className="w-full max-w-2xl mx-auto px-4 mt-2.5 mb-1">
-        <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-none">
-          <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#0A2E23] bg-[#0A2E23]/8 px-2.5 py-1 rounded-full shrink-0 border border-[#0A2E23]/15 select-none">
-            <Sparkles size={12} className="text-[#D4AF37]" />
-            <span>{isArabic ? '✨ تعبئة نموذج جاهز:' : '✨ Quick Fill Example:'}</span>
+            {lifecycleBadge === 'live' && (
+              <Link
+                href={eventId ? `/parties/${encodeURIComponent(eventId)}/send` : '/dashboard'}
+                data-testid="button-share-live"
+                className="apple-press flex h-10 items-center gap-1.5 rounded-full bg-[#0A2E23] px-4 text-xs font-bold text-white shadow-xs hover:brightness-110"
+              >
+                <ExternalLink size={14} />
+                <span>{t('shareAction')}</span>
+              </Link>
+            )}
           </div>
-          {OCCASION_BLUEPRINTS.map((bp) => {
-            const isSelected = event.occasionPresetId === bp.id;
-            return (
-              <button
-                key={bp.id}
-                type="button"
-                onClick={() => handleApplyBlueprint(bp)}
-                className={`flex items-center gap-1.5 px-3 py-1 rounded-full border text-xs font-semibold whitespace-nowrap transition shrink-0 active:scale-95 ${
-                  isSelected
-                    ? 'border-[#0A2E23] bg-[#0A2E23] text-white shadow-xs'
-                    : 'border-[#D4AF37]/40 bg-white/80 text-[#17251F] hover:bg-white'
-                }`}
-              >
-                <span>{bp.icon}</span>
-                <span>
-                  {isArabic
-                    ? bp.titleAr.split(' ')[0] + ' ' + (bp.titleAr.split(' ')[1] || '')
-                    : bp.titleEn.split(' ')[0]}
-                </span>
-              </button>
-            );
-          })}
+        </header>
+      )}
+
+      {/* Calm Inline Bar when Live event has pending local edits */}
+      {!isPreviewOnly && lifecycleBadge === 'unpublished_edits' && (
+        <div
+          data-testid="unpublished-edits-bar"
+          className="flex items-center justify-between gap-3 border-b border-[#D4AF37]/30 bg-[#FFF8E8] px-4 py-2 text-xs text-[#6B4A10]"
+        >
+          <span className="font-medium">{t('unpublishedBanner')}</span>
+          <button
+            type="button"
+            onClick={() => setDiscardConfirmOpen(true)}
+            data-testid="button-discard-edits"
+            className="apple-press shrink-0 rounded-full border border-[#6B4A10]/25 bg-white/80 px-3 py-1 text-[11px] font-bold text-[#6B4A10] hover:bg-white"
+          >
+            {t('discard')}
+          </button>
         </div>
-      </div>
+      )}
 
-      {/* 4. MAIN STUDIO WORKSPACE: Desktop Split-Screen & Mobile Stack */}
-      <main className="relative flex-1 overflow-y-auto px-3 sm:px-6 py-4 pb-28 sm:pb-32 lg:pb-12 max-w-7xl mx-auto w-full">
-        <div className="w-full lg:grid lg:grid-cols-12 lg:gap-8 lg:items-start">
-          {/* Canvas Column (lg:col-span-7) */}
-          <div className="lg:col-span-7 flex flex-col items-center lg:sticky lg:top-20">
-            {/* Action Bar above Canvas (Replay Envelope) */}
-            <div className="mb-2.5 flex items-center justify-between w-full max-w-[430px] px-1">
-              <button
-                type="button"
-                onClick={() => setReplayEnvelope(true)}
-                data-testid="button-replay-envelope"
-                className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full border border-[#D4AF37]/50 bg-white/90 hover:bg-white text-xs font-bold text-[#0A2E23] transition shadow-2xs active:scale-95"
-              >
-                <span>✉️</span>
-                <span>{isArabic ? 'تجربة فتح الظرف الملكي' : 'Replay Envelope'}</span>
-              </button>
+      {/* First-Visit Self-Cleaning Hint */}
+      {!isPreviewOnly && showTapHint && (
+        <div className="flex justify-center pt-2.5 px-4">
+          <button
+            type="button"
+            onClick={dismissTapHint}
+            data-testid="tap-to-edit-hint"
+            className="apple-glass apple-press inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 text-[11px] font-semibold text-[#0A2E23]"
+          >
+            <Sparkles size={12} className="text-[#8B7040]" aria-hidden="true" />
+            <span>{t('tapAnythingToEdit')}</span>
+            <X size={12} className="opacity-60" aria-hidden="true" />
+          </button>
+        </div>
+      )}
 
-              <span className="text-[11px] font-semibold text-[#2D2421]/60">
-                {viewMode === 'invitation'
-                  ? (isArabic ? 'معاينة حية ومباشرة' : 'Live Interactive Canvas')
-                  : (isArabic ? 'بطاقة الدخول' : 'Gate Pass')}
-              </span>
-            </div>
-
+      {/* 2. 80% UNOBSTRUCTED CANVAS */}
+      <main className={`relative flex-1 overflow-y-auto px-3 sm:px-6 ${isPreviewOnly ? 'py-16' : 'py-4 pb-24'} max-w-5xl mx-auto w-full`}>
+        <div className="w-full flex flex-col items-center">
+          <div className="w-full flex flex-col items-center">
             <div
               ref={canvasContainerRef}
               data-testid="party-studio-canvas"
-              className={`party-device-frame relative w-full max-w-[430px] rounded-[36px] border-[6px] border-[#2A3B32]/80 bg-white shadow-2xl overflow-hidden transition-all duration-300 overflow-y-auto pointer-events-auto ${
-                !isDesktop && currentTab ? 'h-[52vh] max-h-[52vh]' : 'max-h-[85vh]'
-              }`}
+              className={`party-device-frame relative w-full ${
+                isPreviewOnly
+                  ? 'max-w-[460px] rounded-[32px] shadow-2xl'
+                  : 'max-w-[430px] rounded-[36px] border-[6px] border-[#2A3B32]/80 shadow-2xl'
+              } bg-white overflow-hidden transition-all duration-300 overflow-y-auto pointer-events-auto max-h-[84dvh]`}
             >
               {viewMode === 'pass' ? (
                 /* Standalone VIP Gate Pass View with Dynamic Surface / Colors */
@@ -927,97 +953,66 @@ export function PartyStudio({
             </div>
           </div>
 
-          {/* 6. CONTEXTUAL DRAWER (DESKTOP DOCK & UNBLURRED MOBILE SHEET) */}
+          {/* 6. FOCUSED CONTEXTUAL SHEET (Click-Outside / × / Esc Dismissible) */}
           <AnimatePresence>
             {!isPreviewOnly && currentTab && (
-              <>
+              <div
+                className="fixed inset-0 z-40 flex items-end justify-center bg-black/30 backdrop-blur-[2px] sm:items-center sm:p-4"
+                onClick={(e) => {
+                  if (e.target === e.currentTarget) setActiveTab(null);
+                }}
+              >
                 <motion.aside
-                  initial={isDesktop ? undefined : { y: '100%' }}
-                  animate={isDesktop ? undefined : { y: 0 }}
-                  exit={isDesktop ? undefined : { y: '100%' }}
-                  transition={{ type: 'spring', damping: 26, stiffness: 280 }}
-                  className="fixed bottom-0 inset-x-0 z-40 max-h-[46vh] overflow-y-auto rounded-t-3xl border-t border-black/10 bg-[#FAF7F2] p-5 sm:p-6 shadow-[0_-12px_36px_rgba(0,0,0,0.16)] pb-16 lg:pb-6 lg:static lg:z-auto lg:col-span-5 lg:max-h-[85vh] lg:rounded-[32px] lg:border lg:border-[#D4AF37]/40 lg:shadow-xl lg:sticky lg:top-20"
+                  initial={{ y: 40, opacity: 0 }}
+                  animate={{ y: 0, opacity: 1 }}
+                  exit={{ y: 40, opacity: 0 }}
+                  transition={{ type: 'spring', bounce: 0, duration: 0.28 }}
+                  className="w-full max-w-lg max-h-[78dvh] overflow-y-auto rounded-t-[28px] sm:rounded-[28px] border border-black/10 bg-[#FAF7F2] p-5 sm:p-6 shadow-2xl apple-safe-bottom"
                   aria-labelledby="party-sheet-title"
                 >
+                  <div className="apple-sheet-handle mb-3 sm:hidden" />
                   {/* Drawer Header */}
                   <div className="border-b border-[#D4AF37]/25 pb-3">
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-2">
-                        {currentTab === 'edit-block' ? (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setActiveTab('sections');
-                              setSelectedBlockId(null);
-                            }}
-                            className="inline-flex items-center gap-1 text-xs font-bold text-[#0A2E23] hover:underline"
-                          >
-                            <ArrowLeft size={14} className={isArabic ? 'rotate-180' : ''} />
-                            <span>{isArabic ? '← العودة للأقسام' : '← Back to Sections'}</span>
-                          </button>
-                        ) : (
-                          <>
-                            <span className="h-2 w-2 rounded-full bg-[#0A2E23]" />
-                            <h2 id="party-sheet-title" className="text-base font-bold text-[#0A2E23]">
-                              {currentTab === 'info' && t('infoTab')}
-                              {currentTab === 'design' && (isArabic ? 'الهوية والتصميم والمظهر' : 'Brand & Design')}
-                              {currentTab === 'sections' && (isArabic ? 'أقسام وفقرات الدعوة' : 'Invitation Modules')}
-                              {currentTab === 'add-block' && (isArabic ? 'دليل الأقسام والوحدات' : 'Section Catalog')}
-                            </h2>
-                          </>
-                        )}
+                        <span className="h-2 w-2 rounded-full bg-[#0A2E23]" />
+                        <h2 id="party-sheet-title" className="text-base font-bold text-[#0A2E23]">
+                          {currentTab === 'info' && t('infoTab')}
+                          {currentTab === 'design' && (isArabic ? 'الهوية والتصميم والمظهر' : 'Style & Theme')}
+                          {currentTab === 'rsvp' && t('rsvpRules')}
+                          {currentTab === 'edit-block' && (activeBlock?.content.heading || t('editSection'))}
+                        </h2>
                       </div>
                       <button
                         type="button"
                         onClick={() => setActiveTab(null)}
-                        className="flex h-8 w-8 items-center justify-center rounded-full bg-black/5 text-[#2D2421] hover:bg-black/10 transition lg:hidden"
+                        className="apple-press flex h-9 w-9 items-center justify-center rounded-full bg-black/5 text-[#2D2421] hover:bg-black/10 transition"
                         aria-label={isArabic ? 'إغلاق' : 'Close'}
                       >
                         <X size={16} />
                       </button>
                     </div>
-
-                    {/* Quick Tab Switcher inside Drawer/Dock */}
-                    <div className="flex items-center gap-1 p-1 rounded-xl bg-black/[0.04] border border-[#D4AF37]/25 text-xs font-semibold mt-2.5">
-                      <button
-                        type="button"
-                        onClick={() => setActiveTab('info')}
-                        className={`flex-1 py-1.5 rounded-lg transition ${
-                          currentTab === 'info' ? 'bg-[#0A2E23] text-white shadow-xs' : 'text-[#2D2421]/70 hover:text-[#0A2E23]'
-                        }`}
-                      >
-                        {t('infoTab')}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setActiveTab('design')}
-                        className={`flex-1 py-1.5 rounded-lg transition ${
-                          currentTab === 'design' ? 'bg-[#0A2E23] text-white shadow-xs' : 'text-[#2D2421]/70 hover:text-[#0A2E23]'
-                        }`}
-                      >
-                        {t('designTab')}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setActiveTab('sections')}
-                        className={`flex-1 py-1.5 rounded-lg transition ${
-                          currentTab === 'sections' || currentTab === 'edit-block' ? 'bg-[#0A2E23] text-white shadow-xs' : 'text-[#2D2421]/70 hover:text-[#0A2E23]'
-                        }`}
-                      >
-                        {t('sectionsTab')}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setActiveTab('add-block')}
-                        className={`px-3 py-1.5 rounded-lg transition flex items-center gap-1 ${
-                          currentTab === 'add-block' ? 'bg-[#0A2E23] text-white shadow-xs' : 'text-[#0A2E23] hover:bg-black/5'
-                        }`}
-                      >
-                        <Plus size={14} strokeWidth={2.5} />
-                        <span>{t('addSection')}</span>
-                      </button>
-                    </div>
                   </div>
+
+              {/* FOCUSED SHEET: RSVP RULES */}
+              {currentTab === 'rsvp' && (
+                <div className="mt-5 space-y-4">
+                  <label className="block text-xs font-bold text-[#0A2E23]">
+                    <span>{t('rsvpDeadline')}</span>
+                    <input
+                      type="date"
+                      value={event.rsvpDeadline || ''}
+                      onChange={(e) => updateEventFields({ rsvpDeadline: e.target.value })}
+                      className="qr-field mt-1.5"
+                    />
+                  </label>
+                  <p className="rounded-2xl border border-[#D4AF37]/30 bg-white/80 p-3.5 text-xs leading-relaxed text-[#4E5A54]">
+                    {isArabic
+                      ? 'يمكنك تحديد عدد المرافقين المسموح لكل ضيف من تبويب الضيوف، وتخصيص الملاحظات من إعدادات المناسبة.'
+                      : 'Per-guest companion limits are configured in Guests, and guest notes/messages can be toggled in Event Settings.'}
+                  </p>
+                </div>
+              )}
 
               {/* SHEET A: DETAILS (EVENT INFO) */}
               {currentTab === 'info' && (
@@ -2134,171 +2129,20 @@ export function PartyStudio({
                 </div>
               )}
 
-              {/* SHEET C: SECTIONS (MODULAR BLOCKS LIST) */}
-              {currentTab === 'sections' && (
-                <div className="mt-5 space-y-4">
-                  <div className="flex items-center justify-between">
-                    <p className="text-xs text-[#2D2421]/70">
-                      {isArabic
-                        ? 'أعد ترتيب أو تخصيص فقرات الحفل بالضغط على أي قسم:'
-                        : 'Reorder, edit, or customize event modules:'}
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('add-block')}
-                      className="inline-flex items-center gap-1 text-xs font-bold text-[#0A2E23] hover:underline"
-                    >
-                      <Plus size={14} />
-                      <span>{t('addSection')}</span>
-                    </button>
-                  </div>
-
-                  <div className="space-y-2.5">
-                    {blocks.map((b, idx) => (
-                      <div
-                        key={b.id}
-                        className={`rounded-2xl border p-3.5 transition flex flex-col justify-between gap-3 ${
-                          b.enabled
-                            ? 'border-[#D4AF37]/45 bg-white shadow-2xs'
-                            : 'border-[#2D2421]/15 bg-black/5 opacity-55'
-                        }`}
-                      >
-                        {/* Top Row: Icon + Full Title & Subtitle + Visibility Pill */}
-                        <div className="flex items-center justify-between gap-3">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setSelectedBlockId(b.id);
-                              setActiveTab('edit-block');
-                            }}
-                            className="flex items-center gap-3 min-w-0 text-start flex-1"
-                          >
-                            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#0A2E23]/10 text-[#0A2E23]">
-                              {b.key === 'catering' && <Utensils size={16} />}
-                              {b.key === 'schedule' && <CalendarDays size={16} />}
-                              {b.key === 'dress' && <Shirt size={16} />}
-                              {b.key === 'registry' && <Gift size={16} />}
-                              {b.key === 'song' && <Music2 size={16} />}
-                              {b.key === 'faq' && <HelpCircle size={16} />}
-                              {b.key === 'venue' && <MapPin size={16} />}
-                              {b.key === 'host' && <User size={16} />}
-                              {b.key === 'text' && <Sparkles size={16} />}
-                              {b.key === 'cta' && <ExternalLink size={16} />}
-                              {b.key === 'divider' && <Minus size={16} />}
-                              {b.key === 'spacer' && <Layers size={16} />}
-                            </span>
-                            <div className="min-w-0">
-                              <p className="truncate text-xs font-bold text-[#0A2E23]">
-                                {b.label || getBlockDefaultLabel(b.key, isArabic)}
-                              </p>
-                              <p className="truncate text-[11px] text-[#2D2421]/65">
-                                {b.content.heading || b.key}
-                              </p>
-                            </div>
-                          </button>
-
-                          {/* Show/Hide Toggle Pill */}
-                          <button
-                            type="button"
-                            onClick={() => handleToggleBlock(b.id)}
-                            data-testid={`button-toggle-${b.id}`}
-                            aria-label={isArabic ? (b.enabled ? 'إخفاء القسم' : 'إظهار القسم') : (b.enabled ? 'Hide' : 'Show')}
-                            className={`focus-ring inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold transition ${
-                              b.enabled
-                                ? 'bg-[#0A2E23] text-white shadow-xs'
-                                : 'bg-black/10 text-black/50'
-                            }`}
-                          >
-                            {b.enabled ? <Eye size={13} /> : <EyeOff size={13} />}
-                            <span>{isArabic ? (b.enabled ? 'ظاهر' : 'مخفي') : (b.enabled ? 'Visible' : 'Hidden')}</span>
-                          </button>
-                        </div>
-
-                        {/* Bottom Action Bar: Edit on Left, Move/Duplicate/Delete on Right */}
-                        <div className="flex items-center justify-between border-t border-[#D4AF37]/20 pt-2.5">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setSelectedBlockId(b.id);
-                              setActiveTab('edit-block');
-                            }}
-                            aria-label={`${t('edit')} ${b.label}`}
-                            data-testid={`button-edit-block-${b.id}`}
-                            className="focus-ring inline-flex items-center gap-1 px-3 py-1 rounded-lg border border-[#D4AF37]/50 bg-white text-xs font-semibold text-[#0A2E23] hover:bg-[#FAF7F2]"
-                          >
-                            <Edit3 size={13} />
-                            <span>{t('edit')}</span>
-                          </button>
-
-                          <div className="flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => handleMoveBlock(idx, -1)}
-                              disabled={idx === 0}
-                              data-testid={`button-move-up-${b.id}`}
-                              aria-label={`${t('moveUp')} ${b.label}`}
-                              className="focus-ring flex h-7 w-7 items-center justify-center rounded-lg border border-[#D4AF37]/40 text-[#0A2E23] disabled:opacity-25 hover:bg-white"
-                              title="Move Up"
-                            >
-                              <ArrowUp size={13} />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleMoveBlock(idx, 1)}
-                              disabled={idx === blocks.length - 1}
-                              data-testid={`button-move-down-${b.id}`}
-                              aria-label={`${t('moveDown')} ${b.label}`}
-                              className="focus-ring flex h-7 w-7 items-center justify-center rounded-lg border border-[#D4AF37]/40 text-[#0A2E23] disabled:opacity-25 hover:bg-white"
-                              title="Move Down"
-                            >
-                              <ArrowDown size={13} />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDuplicateBlock(b.id)}
-                              data-testid={`button-duplicate-${b.id}`}
-                              aria-label={`${t('duplicate')} ${b.label}`}
-                              className="focus-ring flex h-7 w-7 items-center justify-center rounded-lg border border-[#D4AF37]/40 text-[#0A2E23] hover:bg-white"
-                              title="Duplicate"
-                            >
-                              <Copy size={13} />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteBlock(b.id)}
-                              data-testid={`button-delete-${b.id}`}
-                              aria-label={`${t('delete')} ${b.label}`}
-                              className="focus-ring flex h-7 w-7 items-center justify-center rounded-lg border border-[#D4AF37]/40 text-[#8C302B] hover:bg-white"
-                              title="Delete"
-                            >
-                              <Trash2 size={13} />
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
               {/* SHEET D: UPGRADED CUSTOM BLOCK EDITORS & 4-LAYOUT CUSTOM SECTION BUILDER */}
               {currentTab === 'edit-block' && activeBlock && (
                 <div className="mt-5 space-y-4">
                   <div className="flex items-center justify-between pb-2 border-b border-[#D4AF37]/25">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setActiveTab('sections');
-                        setSelectedBlockId(null);
-                      }}
-                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full border border-[#D4AF37]/40 bg-white text-xs font-bold text-[#0A2E23] hover:bg-black/5 transition shadow-2xs active:scale-95"
-                    >
-                      <ArrowLeft size={13} className={isArabic ? 'rotate-180' : ''} />
-                      <span>{isArabic ? '← العودة للأقسام' : '← Back to Sections'}</span>
-                    </button>
                     <span className="text-xs font-bold text-[#0A2E23]">
                       {activeBlock.label}
                     </span>
+                    <button
+                      type="button"
+                      onClick={() => handleToggleBlock(activeBlock.id)}
+                      className="rounded-full border border-black/10 bg-white px-3 py-1 text-[11px] font-bold text-[#0A2E23]"
+                    >
+                      {activeBlock.enabled ? (isArabic ? 'إخفاء' : 'Hide') : (isArabic ? 'إظهار' : 'Show')}
+                    </button>
                   </div>
                   <label className="block text-xs font-bold text-[#0A2E23]">
                     <span>{t('heading')}</span>
@@ -2955,16 +2799,16 @@ export function PartyStudio({
                   <div className="flex gap-2 pt-3">
                     <button
                       type="button"
-                      onClick={() => setActiveTab('sections')}
-                      className="qr-button qr-button--primary flex-1 justify-center min-h-11"
+                      onClick={() => setActiveTab(null)}
+                      className="apple-press qr-button qr-button--primary flex-1 justify-center min-h-11"
                     >
                       <Check size={16} />
-                      <span>{t('saveChanges')}</span>
+                      <span>{isArabic ? 'تم' : 'Done'}</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => handleDeleteBlock(activeBlock.id)}
-                      className="qr-button qr-button--danger px-4 min-h-11"
+                      className="apple-press qr-button qr-button--danger px-4 min-h-11"
                       title={t('delete')}
                     >
                       <Trash2 size={16} />
@@ -2972,277 +2816,127 @@ export function PartyStudio({
                   </div>
                 </div>
               )}
-
-              {/* SHEET E: CATEGORIZED SECTION CATALOG FOR SAUDI & CORPORATE EVENTS */}
-              {currentTab === 'add-block' && (
-                <div className="mt-5 space-y-5">
-                  {/* Top Featured Hero Card: Create Custom Smart Section */}
-                  <div
-                    onClick={() => handleAddBlock('text')}
-                    className="cursor-pointer rounded-2xl border-2 border-[#D4AF37] bg-gradient-to-r from-[#0A2E23] to-[#144436] p-4 text-white shadow-md hover:scale-[1.01] transition flex items-center justify-between gap-3"
-                  >
-                    <div className="flex items-center gap-3">
-                      <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-white/20 text-[#D4AF37]">
-                        <Sparkles size={22} />
-                      </span>
-                      <div>
-                        <h3 className="font-bold text-sm text-[#FAF7F2]">
-                          🧩 {isArabic ? 'إنشاء قسم مخصص بالكامل' : 'Create Custom Smart Section'}
-                        </h3>
-                        <p className="text-xs text-white/80 mt-0.5">
-                          {isArabic
-                            ? 'أضف قسماً حراً بـ 4 أنماط: بطاقة نصية، قائمة مميزات، صورة بارزة، أو متحدث'
-                            : 'Build any section: text cards, feature bullets, image spotlight, or VIP speaker'}
-                        </p>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      className="px-4 py-2 rounded-xl bg-[#D4AF37] text-black text-xs font-bold shrink-0 shadow-xs"
-                    >
-                      {isArabic ? '+ إنشاء الآن' : '+ Create'}
-                    </button>
-                  </div>
-
-                  {/* Category 1: Event Essentials */}
-                  <div className="space-y-2.5">
-                    <span className="block text-xs font-bold text-[#0A2E23]">
-                      1. {isArabic ? 'أساسيات الحفل والمناسبة' : 'Event Essentials'}
-                    </span>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      {[
-                        {
-                          key: 'schedule' as const,
-                          icon: CalendarDays,
-                          title: isArabic ? 'برنامج الحفل والأجندة' : 'Agenda & Timeline',
-                          desc: isArabic ? 'جدول زمني لفقرات ومراسم الحفل' : 'Interactive schedule of proceedings',
-                        },
-                        {
-                          key: 'catering' as const,
-                          icon: Utensils,
-                          title: isArabic ? 'الضيافة ومأدبة العشاء' : 'Hospitality & Dining',
-                          desc: isArabic ? 'القهوة السعودية، مأدبة العشاء أو الأطباق' : 'Saudi coffee, gala dinner or menu',
-                        },
-                        {
-                          key: 'dress' as const,
-                          icon: Shirt,
-                          title: isArabic ? 'الزي المطلوب' : 'Dress Code & Attire',
-                          desc: isArabic ? 'الزي الرسمي السعودي، كاجوال أنيق أو سهرة' : 'Official attire and dress code',
-                        },
-                        {
-                          key: 'venue' as const,
-                          icon: MapPin,
-                          title: isArabic ? 'الموقع والاتجاهات' : 'Location & Directions',
-                          desc: isArabic ? 'تفاصيل القاعة ورابط خرائط Google' : 'Hall location & Google Maps pin',
-                        },
-                      ].map((item) => {
-                        const Icon = item.icon;
-                        return (
-                          <button
-                            key={item.key}
-                            type="button"
-                            onClick={() => handleAddBlock(item.key)}
-                            data-testid={`button-add-catalog-${item.key}`}
-                            className="focus-ring flex items-center gap-3 p-3.5 rounded-2xl border border-[#D4AF37]/40 bg-white hover:bg-[#FAF7F2] hover:border-[#0A2E23] transition shadow-xs text-start"
-                          >
-                            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#0A2E23]/10 text-[#0A2E23]">
-                              <Icon size={18} />
-                            </span>
-                            <div className="min-w-0">
-                              <h4 className="text-xs font-bold text-[#0A2E23] truncate">{item.title}</h4>
-                              <p className="text-[11px] text-[#2D2421]/65 truncate mt-0.5">{item.desc}</p>
-                            </div>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {/* Category 2: Corporate, Speakers & Access */}
-                  <div className="space-y-2.5">
-                    <span className="block text-xs font-bold text-[#0A2E23]">
-                      2. {isArabic ? 'الشركات والوصول والمتحدثون' : 'Corporate, Speakers & Access'}
-                    </span>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      {[
-                        {
-                          key: 'host' as const,
-                          icon: User,
-                          title: isArabic ? 'المتحدثون / الضيوف / الداعون' : 'Speakers & VIP Hosts',
-                          desc: isArabic ? 'إبراز المتحدثين، ضيوف الشرف أو الجهة المنظمة' : 'Keynote speakers, VIPs or hosts',
-                        },
-                        {
-                          key: 'faq' as const,
-                          icon: HelpCircle,
-                          title: isArabic ? 'المواقف، البوابات ومعلومات الوصول' : 'Valet, Gates & Access',
-                          desc: isArabic ? 'خدمة صف السيارات، البوابات وتعليمات الدخول' : 'Valet parking, gate numbers & entry',
-                        },
-                        {
-                          key: 'cta' as const,
-                          icon: ExternalLink,
-                          title: isArabic ? 'زر ورابط تفاعلي' : 'External Action Link',
-                          desc: isArabic ? 'رابط ملف الحفل، كتيب أو واتساب' : 'Brochure PDF, website or WhatsApp',
-                        },
-                      ].map((item) => {
-                        const Icon = item.icon;
-                        return (
-                          <button
-                            key={item.key}
-                            type="button"
-                            onClick={() => handleAddBlock(item.key)}
-                            data-testid={`button-add-catalog-${item.key}`}
-                            className="focus-ring flex items-center gap-3 p-3.5 rounded-2xl border border-[#D4AF37]/40 bg-white hover:bg-[#FAF7F2] hover:border-[#0A2E23] transition shadow-xs text-start"
-                          >
-                            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#0A2E23]/10 text-[#0A2E23]">
-                              <Icon size={18} />
-                            </span>
-                            <div className="min-w-0">
-                              <h4 className="text-xs font-bold text-[#0A2E23] truncate">{item.title}</h4>
-                              <p className="text-[11px] text-[#2D2421]/65 truncate mt-0.5">{item.desc}</p>
-                            </div>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {/* Category 3: Interactive & Layout */}
-                  <div className="space-y-2.5">
-                    <span className="block text-xs font-bold text-[#0A2E23]">
-                      3. {isArabic ? 'تفاعلي وتنسيق البطاقة' : 'Interactive & Layout'}
-                    </span>
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                      {[
-                        {
-                          key: 'registry' as const,
-                          icon: Gift,
-                          title: isArabic ? 'مميزات المناسبة' : 'Highlights & Gifts',
-                        },
-                        {
-                          key: 'song' as const,
-                          icon: Music2,
-                          title: isArabic ? 'ركن تهاني الضيوف' : 'Guest Wishes',
-                        },
-                        {
-                          key: 'divider' as const,
-                          icon: Minus,
-                          title: isArabic ? 'فاصل ذهبي مزخرف' : 'Ornamental Divider',
-                        },
-                        {
-                          key: 'spacer' as const,
-                          icon: Layers,
-                          title: isArabic ? 'مسافة تباعد إضافية' : 'Spacing Gap',
-                        },
-                      ].map((item) => {
-                        const Icon = item.icon;
-                        return (
-                          <button
-                            key={item.key}
-                            type="button"
-                            onClick={() => handleAddBlock(item.key)}
-                            data-testid={`button-add-catalog-${item.key}`}
-                            className="focus-ring flex flex-col items-center justify-center p-3 rounded-2xl border border-[#D4AF37]/40 bg-white hover:bg-[#FAF7F2] transition shadow-xs text-center"
-                          >
-                            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#0A2E23]/10 text-[#0A2E23] mb-1.5">
-                              <Icon size={16} />
-                            </span>
-                            <h4 className="text-[11px] font-bold text-[#0A2E23] truncate w-full">{item.title}</h4>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                </div>
-              )}
-            </motion.aside>
-          </>
-        )}
-      </AnimatePresence>
+                </motion.aside>
+              </div>
+            )}
+          </AnimatePresence>
         </div>
       </main>
 
-      {/* 5. ZONE C: 4 Organized Studio Bottom Tabs (Mobile Only) */}
+      {/* 3. BOTTOM-START STYLE PILL + COMPACT REPLAY ICON */}
       {!isPreviewOnly && (
-        <nav
-          className="fixed bottom-0 inset-x-0 z-30 flex items-center justify-around border-t border-[#D4AF37]/35 bg-[#FAF7F2]/95 px-4 py-2.5 backdrop-blur-md shadow-lg lg:hidden"
-          aria-label={t('guestExperience')}
-        >
-          {/* Details / Information Tab */}
-          <button
-            type="button"
-            onClick={() => setActiveTab(activeTab === 'info' ? null : 'info')}
-            data-testid="tab-party-info"
-            className={`flex flex-col items-center gap-1 p-2 rounded-2xl transition ${
-              currentTab === 'info'
-                ? 'text-[#0A2E23] font-bold'
-                : 'text-[#2D2421]/65 hover:text-[#0A2E23]'
-            }`}
-          >
-            <span
-              className={`flex h-9 w-9 items-center justify-center rounded-xl transition ${
-                currentTab === 'info' ? 'bg-[#0A2E23] text-white shadow-xs' : 'bg-transparent'
-              }`}
-            >
-              <FileText size={18} />
-            </span>
-            <span className="text-[11px] font-semibold">{t('infoTab')}</span>
-          </button>
-
-          {/* Design / Brand Tab */}
+        <div className="fixed bottom-4 start-4 z-30 flex items-center gap-2 apple-safe-bottom">
           <button
             type="button"
             onClick={() => setActiveTab(activeTab === 'design' ? null : 'design')}
-            data-testid="tab-party-design"
-            className={`flex flex-col items-center gap-1 p-2 rounded-2xl transition ${
-              currentTab === 'design'
-                ? 'text-[#0A2E23] font-bold'
-                : 'text-[#2D2421]/65 hover:text-[#0A2E23]'
-            }`}
+            data-testid="button-party-style-pill"
+            className="apple-glass apple-press apple-tap-target inline-flex items-center gap-2 rounded-full px-4 py-2.5 text-xs font-bold text-[#0A2E23] shadow-lg"
           >
-            <span
-              className={`flex h-9 w-9 items-center justify-center rounded-xl transition ${
-                currentTab === 'design' ? 'bg-[#0A2E23] text-white shadow-xs' : 'bg-transparent'
-              }`}
-            >
-              <Palette size={18} />
-            </span>
-            <span className="text-[11px] font-semibold">{t('designTab')}</span>
+            <Palette size={15} className="text-[#8B7040]" aria-hidden="true" />
+            <span>{t('style')}</span>
           </button>
-
-          {/* Sections List Tab */}
           <button
             type="button"
-            onClick={() => setActiveTab(activeTab === 'sections' ? null : 'sections')}
-            data-testid="tab-party-sections"
-            className={`flex flex-col items-center gap-1 p-2 rounded-2xl transition ${
-              currentTab === 'sections'
-                ? 'text-[#0A2E23] font-bold'
-                : 'text-[#2D2421]/65 hover:text-[#0A2E23]'
-            }`}
+            onClick={() => setReplayEnvelope(true)}
+            data-testid="button-replay-envelope"
+            aria-label={isArabic ? 'إعادة عرض الظرف' : 'Replay'}
+            className="apple-glass apple-press flex h-11 w-11 items-center justify-center rounded-full text-sm text-[#0A2E23] shadow-lg"
+            title={isArabic ? 'إعادة عرض الظرف' : 'Replay'}
           >
-            <span
-              className={`flex h-9 w-9 items-center justify-center rounded-xl transition ${
-                currentTab === 'sections' ? 'bg-[#0A2E23] text-white shadow-xs' : 'bg-transparent'
-              }`}
-            >
-              <Layers size={18} />
-            </span>
-            <span className="text-[11px] font-semibold">{t('sectionsTab')}</span>
+            ✉️
           </button>
+        </div>
+      )}
 
-          {/* Add Section Tab */}
-          <button
-            type="button"
-            onClick={() => setActiveTab(activeTab === 'add-block' ? null : 'add-block')}
-            data-testid="button-add-section"
-            className="flex flex-col items-center gap-1 p-2 rounded-2xl text-[#0A2E23] hover:opacity-85 transition"
-          >
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#0A2E23] text-white shadow-xs">
-              <Plus size={20} strokeWidth={2.5} />
-            </span>
-            <span className="text-[11px] font-bold">{t('addSection')}</span>
-          </button>
-        </nav>
+      {/* 4. SIGNATURE FLOATING ROLLING-OUT BLOCKS RAIL */}
+      {!isPreviewOnly && (
+        <FloatingBlocksRail
+          open={blocksRailOpen}
+          onOpenChange={setBlocksRailOpen}
+          blocks={blocks.map((b) => ({
+            id: b.id,
+            title: b.content.heading || b.label,
+            enabled: b.enabled,
+            icon: b.content.icon,
+          }))}
+          onToggleVisibility={handleToggleBlock}
+          onMoveBlock={handleMoveBlockById}
+          onEditBlock={handleSelectBlockFromPreview}
+          onAddBlock={() => setAddBlockOpen(true)}
+          dir={dir}
+          labels={{
+            blocks: t('blocksLabel'),
+            addBlock: t('addBlockLabel'),
+            close: t('closeMenu'),
+            moveUp: t('moveUp'),
+            moveDown: t('moveDown'),
+            show: isArabic ? 'إظهار' : 'Show',
+            hide: isArabic ? 'إخفاء' : 'Hide',
+          }}
+        />
+      )}
+
+      {/* 5. + ADD BLOCK POP-UP (PRESETS + CUSTOM BOX) */}
+      <AddBlockModal
+        open={addBlockOpen}
+        onClose={() => setAddBlockOpen(false)}
+        onAddPreset={handleAddPresetBlock}
+        onAddCustomBox={handleAddCustomBox}
+        isArabic={isArabic}
+        dir={dir}
+        themePreview={{
+          backgroundColor: activeBg,
+          primaryColor: activePrimary,
+          accentColor: activeAccent,
+        }}
+      />
+
+      {/* 6. 1-STEP PUBLISH LIVE SHEET */}
+      <PublishSheetModal
+        open={publishSheetOpen}
+        onClose={() => setPublishSheetOpen(false)}
+        onConfirmPublish={() => void handleConfirmPublishLive()}
+        isPublishing={isPublishing || isUpdatingLive}
+        isArabic={isArabic}
+        dir={dir}
+      />
+
+      {/* 7. DISCARD CONFIRMATION SHEET */}
+      {discardConfirmOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 p-0 sm:items-center sm:p-4 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setDiscardConfirmOpen(false);
+          }}
+        >
+          <div className="w-full max-w-sm rounded-t-[28px] sm:rounded-[28px] border border-black/10 bg-[#FAF8F4] p-5 text-[#17251F] shadow-2xl apple-safe-bottom">
+            <div className="apple-sheet-handle mb-3 sm:hidden" />
+            <h3 className="text-base font-bold text-[#0A2E23]">{t('discardConfirmTitle')}</h3>
+            <p className="mt-1.5 text-xs text-[#5A6560]">{t('discardConfirmBody')}</p>
+            <div className="mt-5 flex gap-2">
+              <button
+                type="button"
+                onClick={() => setDiscardConfirmOpen(false)}
+                className="apple-press flex-1 rounded-2xl border border-black/10 bg-white py-2.5 text-xs font-bold text-[#17251F]"
+              >
+                {t('cancel')}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  discardChanges();
+                  setDiscardConfirmOpen(false);
+                }}
+                data-testid="confirm-discard-edits"
+                className="apple-press flex-1 rounded-2xl bg-[#8c302b] py-2.5 text-xs font-bold text-white"
+              >
+                {t('discard')}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

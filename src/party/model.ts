@@ -53,6 +53,11 @@ export type BlockContent = {
   imageUrl?: string | null;
   badge?: string;
   buttonLabel?: string;
+  icon?: string;
+  boxStyle?: 'glass' | 'bordered' | 'accent' | 'pill';
+  align?: 'start' | 'center';
+  actionLabel?: string;
+  actionUrl?: string;
 };
 
 export type StudioBlock = {

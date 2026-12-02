@@ -177,6 +177,15 @@ export function WeddingContextualSheet({
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState("");
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", handleKey);
+    return () => window.removeEventListener("keydown", handleKey);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   const uploaded = event.visual.source === "uploaded-background";
@@ -261,7 +270,7 @@ export function WeddingContextualSheet({
       data-testid="wedding-contextual-sheet"
     >
       <div className="wedding-sheet-header">
-        <div className="wedding-sheet-handle" aria-hidden="true" />
+        <div className="apple-sheet-handle mt-2 mb-1 sm:hidden" aria-hidden="true" />
         <div className="flex items-center justify-between gap-3 px-5 pt-1 pb-3 border-b border-[#D4AF37]/25">
           <div className="flex items-center gap-2">
             <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#0C2D24] text-[#D4AF37]">
@@ -638,17 +647,43 @@ export function WeddingContextualSheet({
               </fieldset>
             )}
 
-            {/* RSVP Deadline */}
+            {/* RSVP Rules */}
             {(!directTarget || directTarget === "rsvp") && (
               <fieldset className="rounded-2xl border border-[#D4AF37]/30 bg-white/70 p-4 shadow-2xs">
-                <legend className="px-2 text-xs font-bold text-[#0C2D24]">{w("rsvpSection")}</legend>
-                <div className="wedding-fields mt-2" dir={contentDir}>
+                <legend className="px-2 text-xs font-bold text-[#0C2D24]">{t("rsvpRules")}</legend>
+                <div className="wedding-fields mt-2 space-y-3" dir={contentDir}>
                   <label className="is-wide">
                     <span>{w("deadline")}</span>
                     <input
                       value={event.rsvpDeadline}
                       onChange={(e) => onUpdate({ rsvpDeadline: e.target.value })}
                       placeholder={locale === "ar" ? "يرجى التأكيد قبل 10 مايو" : "Please confirm by May 10"}
+                    />
+                  </label>
+                  <label className="is-wide">
+                    <span>{locale === "ar" ? "الحد الأقصى للمرافقين" : "Companion / Plus-One Limit"}</span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={10}
+                      value={event.rsvpCompanionLimit ?? 2}
+                      onChange={(e) => onUpdate({ rsvpCompanionLimit: Math.max(0, Math.min(10, Number(e.target.value) || 0)) })}
+                    />
+                  </label>
+                  <label className="flex items-center justify-between gap-3 rounded-xl border border-black/10 bg-white px-3 py-2 text-xs font-semibold text-[#0C2D24]">
+                    <span>{locale === "ar" ? "السماح بملاحظات الضيوف" : "Allow guest notes"}</span>
+                    <input
+                      type="checkbox"
+                      checked={event.rsvpNotesEnabled !== false}
+                      onChange={(e) => onUpdate({ rsvpNotesEnabled: e.target.checked })}
+                    />
+                  </label>
+                  <label className="is-wide">
+                    <span>{locale === "ar" ? "رسالة تأكيد الحضور" : "Confirmation message"}</span>
+                    <input
+                      value={event.rsvpConfirmationMessage ?? ""}
+                      onChange={(e) => onUpdate({ rsvpConfirmationMessage: e.target.value })}
+                      placeholder={locale === "ar" ? "شكراً لتأكيد حضوركم، نسعد بلقائكم" : "Thank you for confirming — we look forward to seeing you"}
                     />
                   </label>
                 </div>

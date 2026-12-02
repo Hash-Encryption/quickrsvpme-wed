@@ -45,6 +45,8 @@ import { formatFullHijriDate } from '../utils/saudiCalendar.ts';
 import { hexToRgb, getRelativeLuminance, mixColors } from '../utils/brandColorExtractor.ts';
 import { PartyEnvelopeOpener } from './PartyEnvelopeOpener.tsx';
 import { RealQRCode } from '../components/RealQRCode.tsx';
+import { CustomBlockIcon } from '../components/CustomBlockIcon.tsx';
+import { sanitizeExternalUrl } from '../wedding/model.ts';
 import './party.css';
 
 export type RSVPStatus = 'pending' | 'accepted' | 'declined';
@@ -1459,7 +1461,15 @@ export const PartyInvitationRenderer = memo(function PartyInvitationRenderer({
           )}
 
           {/* 4. RSVP INTERACTION SECTION */}
-          <section className="mt-4 mb-12" data-testid="section-rsvp">
+          <section
+            className={`mt-4 mb-12 ${isEditMode ? 'cursor-pointer rounded-[28px] transition hover:ring-1 hover:ring-[var(--party-accent)]/60' : ''}`}
+            data-testid="section-rsvp"
+            onClick={(e) => {
+              if (!isEditMode) return;
+              e.stopPropagation();
+              onSelectSection?.('rsvp');
+            }}
+          >
           <AnimatePresence mode="wait">
             {displayedRsvp === 'pending' && !readOnly && (
               <motion.div
@@ -1770,22 +1780,46 @@ function RenderBlockItem({
     return <div data-testid="party-block-spacer" className="h-10 sm:h-14" aria-hidden="true" />;
   }
 
+  const isCustomBox = block.key === 'text' && Boolean(c.boxStyle);
+  const customBoxStyleClass =
+    c.boxStyle === 'bordered'
+      ? 'bg-transparent border-2 border-[var(--party-accent)]/65 rounded-2xl'
+      : c.boxStyle === 'accent'
+        ? 'bg-[var(--party-accent)]/14 border border-[var(--party-accent)]/45 rounded-2xl'
+        : c.boxStyle === 'pill'
+          ? 'bg-[var(--party-surface)] border border-[var(--party-accent)]/35 rounded-full px-7 py-5'
+          : 'bg-[var(--party-surface)] border-t border-[var(--party-accent)]/25 rounded-2xl backdrop-blur-md';
+
   return (
-    <article className="party-block-card relative overflow-hidden rounded-2xl border-t border-[var(--party-accent)]/20 bg-[var(--party-surface)] p-5 sm:p-7 shadow-xs backdrop-blur-xs transition">
+    <article
+      className={`party-block-card relative overflow-hidden p-5 sm:p-7 shadow-xs transition ${
+        isCustomBox
+          ? customBoxStyleClass
+          : 'rounded-2xl border-t border-[var(--party-accent)]/20 bg-[var(--party-surface)] backdrop-blur-xs'
+      } ${c.align === 'center' ? 'text-center' : ''}`}
+    >
       {/* Block Header */}
-      <div className="mb-5 flex items-center gap-3">
-        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[var(--party-accent)]/50 bg-[var(--party-accent)]/15 text-[var(--party-accent)]">
-          {block.key === 'catering' && <Utensils size={16} strokeWidth={1.75} />}
-          {block.key === 'dress' && <Shirt size={16} strokeWidth={1.75} />}
-          {block.key === 'schedule' && <CalendarDays size={16} strokeWidth={1.75} />}
-          {block.key === 'registry' && <Gift size={16} strokeWidth={1.75} />}
-          {block.key === 'song' && <Music2 size={16} strokeWidth={1.75} />}
-          {block.key === 'faq' && <HelpCircle size={16} strokeWidth={1.75} />}
-          {block.key === 'venue' && <MapPin size={16} strokeWidth={1.75} />}
-          {block.key === 'host' && <User size={16} strokeWidth={1.75} />}
-          {block.key === 'text' && <Sparkles size={16} strokeWidth={1.75} />}
-          {block.key === 'cta' && <ExternalLink size={16} strokeWidth={1.75} />}
-        </div>
+      <div className={`mb-5 flex items-center gap-3 ${c.align === 'center' ? 'justify-center' : ''}`}>
+        {c.icon !== 'none' && (
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[var(--party-accent)]/50 bg-[var(--party-accent)]/15 text-[var(--party-accent)]">
+            {c.icon ? (
+              <CustomBlockIcon icon={c.icon} size={16} />
+            ) : (
+              <>
+                {block.key === 'catering' && <Utensils size={16} strokeWidth={1.75} />}
+                {block.key === 'dress' && <Shirt size={16} strokeWidth={1.75} />}
+                {block.key === 'schedule' && <CalendarDays size={16} strokeWidth={1.75} />}
+                {block.key === 'registry' && <Gift size={16} strokeWidth={1.75} />}
+                {block.key === 'song' && <Music2 size={16} strokeWidth={1.75} />}
+                {block.key === 'faq' && <HelpCircle size={16} strokeWidth={1.75} />}
+                {block.key === 'venue' && <MapPin size={16} strokeWidth={1.75} />}
+                {block.key === 'host' && <User size={16} strokeWidth={1.75} />}
+                {block.key === 'text' && <Sparkles size={16} strokeWidth={1.75} />}
+                {block.key === 'cta' && <ExternalLink size={16} strokeWidth={1.75} />}
+              </>
+            )}
+          </div>
+        )}
 
         <div className="min-w-0">
           <p className="text-[10px] font-bold uppercase tracking-[.18em] text-[var(--party-accent)]">
@@ -2207,15 +2241,15 @@ function RenderBlockItem({
                   <bdi>{c.note}</bdi>
                 </p>
               )}
-              {c.url && (
+              {(c.actionUrl || c.url) && sanitizeExternalUrl(c.actionUrl || c.url) && (
                 <a
-                  href={c.url}
+                  href={sanitizeExternalUrl(c.actionUrl || c.url) ?? undefined}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="mt-3 inline-flex items-center gap-2 rounded-full bg-[var(--party-accent)] px-5 py-2 text-xs font-bold uppercase tracking-wider text-black hover:brightness-110 transition"
                 >
                   <ExternalLink size={13} />
-                  <span>{c.buttonLabel || (isArabic ? 'فتح الرابط' : 'Open Link')}</span>
+                  <span>{c.actionLabel || c.buttonLabel || (isArabic ? 'فتح الرابط' : 'Open Link')}</span>
                 </a>
               )}
             </div>

@@ -1,22 +1,38 @@
-import { ArrowRight, CalendarDays, Heart, History, LogOut, PartyPopper, Shield, UserRound } from 'lucide-react';
+import { ArrowRight, CalendarDays, Heart, History, LogOut, PartyPopper, Plus, Shield, UserRound } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'wouter';
 
 import type { CommercialSummary } from './commercial';
+import { resolveEventLifecycleBadge } from './lifecycleStatus';
 import { buildProjectRoute, type ProjectSummary } from './projects';
 import { Button, EmptyState, MobileHeader, PageShell, StatusPill } from '@/components/customer-ui';
 import { AppLanguageControl, useAppLocale } from '@/i18n/app-locale';
 
-const lifecycleKeys = {
-  planning: 'notPublished',
-  active: 'live',
-  ended: 'ended',
-  archived: 'archived',
-  cancelled: 'cancelled',
+const badgeLabelKeys = {
+  draft: 'statusDraft',
+  live: 'statusLive',
+  unpublished_edits: 'statusUnpublishedEdits',
+  ended: 'statusEnded',
 } as const;
 
+const badgeTones = {
+  draft: 'neutral',
+  live: 'success',
+  unpublished_edits: 'warning',
+  ended: 'neutral',
+} as const;
+
+function hasLocalDraftForEvent(eventId: string): boolean {
+  if (typeof window === 'undefined' || !eventId) return false;
+  try {
+    return Boolean(window.localStorage.getItem(`qr:local-draft:v1:${eventId}`));
+  } catch {
+    return false;
+  }
+}
+
 type DashboardAccount = { name: string; email: string; admin: boolean; eventCount: number; access?: Partial<Record<ProjectSummary['type'], string>> };
-type DashboardProject = ProjectSummary & { lifecycleStatus: keyof typeof lifecycleKeys };
+type DashboardProject = ProjectSummary & { lifecycleStatus: 'planning' | 'active' | 'ended' | 'archived' | 'cancelled' };
 type DashboardDraft = Pick<ProjectSummary, 'id' | 'type' | 'name'> & { updatedAt: string };
 type Props = {
   projects: DashboardProject[]; drafts: DashboardDraft[]; account: DashboardAccount;
@@ -50,21 +66,20 @@ export function DashboardPage({ projects, drafts, account, commercial, product, 
       <div className="mt-4 grid gap-4 md:grid-cols-2">
         {items.map((item) => {
           const Icon = item.type === 'wedding' ? Heart : PartyPopper;
-          const statusTone =
-            item.lifecycleStatus === 'active'
-              ? 'success'
-              : item.lifecycleStatus === 'ended'
-                ? 'warning'
-                : 'neutral';
+          const badge = resolveEventLifecycleBadge({
+            lifecycleStatus: item.lifecycleStatus,
+            invitationPublishedAt: item.invitationPublishedAt,
+            hasUnpublishedChanges: hasLocalDraftForEvent(item.id),
+          });
           return (
-            <article key={`${item.type}-${item.id}`} className="qr-card flex flex-col justify-between" data-testid={`dashboard-event-${item.id}`}>
+            <article key={`${item.type}-${item.id}`} className="qr-card apple-card-outer flex flex-col justify-between" data-testid={`dashboard-event-${item.id}`}>
               <div>
                 <div className="flex items-start justify-between">
                   <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[var(--qr-primary)] text-[var(--qr-gold)]">
                     <Icon size={20} aria-hidden="true" />
                   </span>
-                  <StatusPill tone={statusTone}>
-                    {t(lifecycleKeys[item.lifecycleStatus])}
+                  <StatusPill tone={badgeTones[badge]} className="apple-tabular">
+                    {t(badgeLabelKeys[badge])}
                   </StatusPill>
                 </div>
                 <Link href={buildProjectRoute(item.type, item.id, 'overview')} className="focus-ring group block mt-4">
@@ -142,10 +157,22 @@ export function DashboardPage({ projects, drafts, account, commercial, product, 
         }
       />
       <main className="qr-container">
-        <p className="text-xs font-bold uppercase tracking-[.16em] qr-gold-text">
-          {product ? t(product === 'wedding' ? 'weddingPlanner' : 'partyPlanner') : t('overallDashboard')}
-        </p>
-        <h1 className="mt-3 max-w-2xl qr-display">{t('manageEvents')}</h1>
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <p className="text-xs font-bold uppercase tracking-[.16em] qr-gold-text">
+              {product ? t(product === 'wedding' ? 'weddingPlanner' : 'partyPlanner') : t('myEvents')}
+            </p>
+            <h1 className="mt-2 max-w-2xl qr-display apple-display-tracking">{t('manageEvents')}</h1>
+          </div>
+          <Link
+            href={product === 'wedding' ? '/planner/wedding/new' : product === 'party' ? '/planner/party/new' : '/create'}
+            data-testid="dashboard-new-event"
+            className="qr-button qr-button--primary apple-press apple-tap-target inline-flex items-center gap-2"
+          >
+            <Plus size={18} aria-hidden="true" />
+            <span>{t('newEvent')}</span>
+          </Link>
+        </div>
         <nav className="mt-7 grid gap-3 sm:grid-cols-3" aria-label={t('projects')}>
           <Link href="/" aria-current={!product ? 'page' : undefined} className="qr-button qr-button--secondary">
             {t('overallDashboard')}

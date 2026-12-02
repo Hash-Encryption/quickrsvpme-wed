@@ -121,6 +121,20 @@ export type WeddingEventData = {
   waxSealMonogram?: string;
   etiquetteBadges?: string[];
   hideBranding?: boolean;
+  rsvpCompanionLimit?: number;
+  rsvpNotesEnabled?: boolean;
+  rsvpConfirmationMessage?: string;
+  customBlocks?: Array<{
+    id: string;
+    enabled: boolean;
+    title: string;
+    body: string;
+    icon?: string;
+    boxStyle?: 'glass' | 'bordered' | 'accent' | 'pill';
+    align?: 'start' | 'center';
+    actionLabel?: string;
+    actionUrl?: string;
+  }>;
 };
 
 export type WeddingGuestData = {

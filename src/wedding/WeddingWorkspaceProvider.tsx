@@ -378,24 +378,11 @@ export function WeddingWorkspaceProvider({
           setSaveStatus("error");
           setStorageError(errorMessage(error));
         });
+      } else {
+        setSaveStatus("saved");
       }
     }, 450);
-
-    if (auth.session && (backendDraftsRef.current.has(updated.id) || auth.events.some((item) => item.id === updated.id))) {
-      if (remoteTimerRef.current) clearTimeout(remoteTimerRef.current);
-      remoteTimerRef.current = setTimeout(() => {
-        remoteTimerRef.current = null;
-        void flushRemoteProject(updated)
-          .then(() => {
-            if (version === editVersionRef.current) setSaveStatus("saved");
-          })
-          .catch((error) => {
-            setSaveStatus("error");
-            setStorageError(errorMessage(error));
-          });
-      }, 1500);
-    }
-  }, [activeProject, auth.events, auth.session, enqueue, flushRemoteProject, setWorkspace]);
+  }, [activeProject, auth.events, auth.session, enqueue, setWorkspace]);
 
   const createProject = useCallback(async (name: string) => {
     await saveNow();
