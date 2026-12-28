@@ -13,7 +13,9 @@ export function StaffScannerPage() {
   const [pin, setPin] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [eventId, setEventId] = useState('');
   const [eventTitle, setEventTitle] = useState('');
+  const [eventStartsAt, setEventStartsAt] = useState<string | null>(null);
 
   const handlePinSubmit = async (e?: FormEvent) => {
     e?.preventDefault();
@@ -27,8 +29,14 @@ export function StaffScannerPage() {
 
       if (res.success) {
         setIsUnlocked(true);
+        if (res.event_id) {
+          setEventId(res.event_id);
+        }
         if (res.event_title) {
           setEventTitle(res.event_title);
+        }
+        if (res.starts_at !== undefined) {
+          setEventStartsAt(res.starts_at ?? null);
         }
       } else if (res.error === 'locked_out') {
         const mins = res.minutes_remaining ?? 15;
@@ -155,7 +163,7 @@ export function StaffScannerPage() {
         ) : (
           /* Unlocked Scanner View - PIN retained in runtime memory only */
           <EventScanner
-            project={{ name: eventTitle }}
+            project={{ id: eventId || undefined, name: eventTitle, startsAt: eventStartsAt }}
             isStaffMode={true}
             staffToken={rawToken}
             staffPin={pin}

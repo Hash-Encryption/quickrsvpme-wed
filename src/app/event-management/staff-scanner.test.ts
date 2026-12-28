@@ -6,6 +6,19 @@ import {
   type StaffGuestRecord,
 } from '../../backend/staff-scanner.ts';
 import { checkinStatus, extractScanToken } from '../../backend/phase3-model.ts';
+import {
+  applyLocalCheckinToSnapshot,
+  flushOfflineCheckinQueue,
+  hashScanToken,
+  loadOfflineQueue,
+  loadOfflineSnapshot,
+  resolveGuestFromSnapshot,
+  saveOfflineQueue,
+  saveOfflineSnapshot,
+  type OfflineEventSnapshot,
+  type QueuedOfflineCheckin,
+} from '../../backend/offline-scanner.ts';
+import { formatDualDateSummary } from '../../utils/saudiCalendar.ts';
 import { needsAccountBootstrap } from '../../auth/bootstrap.ts';
 import { buildProjectRoute, projectSections, resolveProjectSection } from '../projects.ts';
 import { appTranslations } from '../../i18n/app-locale-data.ts';
@@ -544,4 +557,163 @@ test('Staff Scanner - Scenario U: Cross-RPC Lockout Evasion Prevention (resolve 
   assert.equal(correctAttemptDuringLockout, 'locked_out');
   assert.equal(dbFailedAttempts, 3);
   assert.ok(dbLockedUntil !== null && dbLockedUntil > now);
+});
+
+test('Offline Scanner - share_token and legacy SHA-256 token_hash match without mutating check-in count', async () => {
+  const legacyRawToken = 'legacy-qr-token-2026';
+  const legacyHash = await hashScanToken(legacyRawToken);
+
+  const snapshot: OfflineEventSnapshot = {
+    eventId: 'evt-offline-1',
+    eventTitle: 'Noura & Khalid Wedding',
+    startsAt: '2026-12-28T17:30:00Z',
+    lastSyncedAt: '2026-12-28T12:00:00Z',
+    guests: [
+      {
+        id: 'g-new',
+        guest_name: 'Sara',
+        phone: '+966500000001',
+        rsvp_status: 'accepted',
+        confirmed_party_size: 3,
+        allowed_companions: 2,
+        checked_in_count: 0,
+        first_checked_in_at: null,
+        share_token: 'INV-NEW-TOKEN-123',
+        token_hash: null,
+      },
+      {
+        id: 'g-legacy',
+        guest_name: 'Omar',
+        phone: '+966500000002',
+        rsvp_status: 'accepted',
+        confirmed_party_size: 2,
+        allowed_companions: 1,
+        checked_in_count: 1,
+        first_checked_in_at: '2026-12-28T18:00:00Z',
+        share_token: null,
+        token_hash: legacyHash,
+      },
+    ],
+  };
+
+  // Match by full URL containing share_token
+  const newRes = await resolveGuestFromSnapshot(snapshot, 'https://quickrsvp.me/i/INV-NEW-TOKEN-123');
+  assert.ok(newRes);
+  assert.equal(newRes.guest_id, 'g-new');
+  assert.equal(newRes.checked_in_count, 0);
+  assert.equal(newRes.remaining_expected, 3);
+
+  // Match legacy guest via SHA-256 token_hash
+  const legacyRes = await resolveGuestFromSnapshot(snapshot, `https://quickrsvp.me/i/${legacyRawToken}`);
+  assert.ok(legacyRes);
+  assert.equal(legacyRes.guest_id, 'g-legacy');
+  assert.equal(legacyRes.status, 'partial');
+  assert.equal(legacyRes.checked_in_count, 1);
+
+  // SCAN != CHECK IN invariant preserved on cached snapshot
+  assert.equal(snapshot.guests[0].checked_in_count, 0);
+  assert.equal(snapshot.guests[1].checked_in_count, 1);
+  assert.equal(await resolveGuestFromSnapshot(snapshot, 'UNKNOWN-TOKEN'), null);
+});
+
+test('Offline Scanner - localStorage fallback, optimistic update, and conflict reconciliation flush', async () => {
+  const eventId = 'evt-flush-test';
+  const baseSnap: OfflineEventSnapshot = {
+    eventId,
+    eventTitle: 'Riyadh Gala',
+    startsAt: '2026-12-28T17:00:00Z',
+    lastSyncedAt: '2026-12-28T12:00:00Z',
+    guests: [
+      {
+        id: 'g1',
+        guest_name: 'Amal',
+        phone: null,
+        rsvp_status: 'accepted',
+        confirmed_party_size: 2,
+        allowed_companions: 1,
+        checked_in_count: 0,
+        first_checked_in_at: null,
+        share_token: 'tok-1',
+        token_hash: null,
+      },
+      {
+        id: 'g2',
+        guest_name: 'Faisal',
+        phone: null,
+        rsvp_status: 'accepted',
+        confirmed_party_size: 2,
+        allowed_companions: 1,
+        checked_in_count: 0,
+        first_checked_in_at: null,
+        share_token: 'tok-2',
+        token_hash: null,
+      },
+    ],
+  };
+
+  const recordedAt = '2026-12-28T17:10:00Z';
+  const optimistic = applyLocalCheckinToSnapshot(baseSnap, 'g1', 2, recordedAt);
+  assert.equal(optimistic.guests[0].checked_in_count, 2);
+  assert.equal(optimistic.guests[0].first_checked_in_at, recordedAt);
+
+  const queue: QueuedOfflineCheckin[] = [
+    { client_operation_id: 'op-1', event_id: eventId, guest_id: 'g1', guest_name: 'Amal', arriving_count: 1, recorded_at: recordedAt },
+    { client_operation_id: 'op-2', event_id: eventId, guest_id: 'g1', guest_name: 'Amal', arriving_count: 1, recorded_at: recordedAt },
+    { client_operation_id: 'op-3', event_id: eventId, guest_id: 'g2', guest_name: 'Faisal', arriving_count: 2, recorded_at: recordedAt },
+    { client_operation_id: 'op-4', event_id: eventId, guest_id: 'g2', guest_name: 'Faisal', arriving_count: 1, recorded_at: recordedAt },
+  ];
+
+  await saveOfflineSnapshot(optimistic);
+  await saveOfflineQueue(eventId, queue);
+  assert.equal((await loadOfflineSnapshot(eventId))?.guests[0].guest_name, 'Amal');
+  assert.equal((await loadOfflineQueue(eventId)).length, 4);
+
+  const responses: Record<string, any> = {
+    'op-1': { status: 'applied', applied_count: 1, guest_id: 'g1', checked_in_count: 1, confirmed_party_size: 2, first_checked_in_at: '2026-12-28T17:09:00Z' },
+    'op-2': { status: 'already_applied', applied_count: 0, guest_id: 'g1', checked_in_count: 1, confirmed_party_size: 2, first_checked_in_at: '2026-12-28T17:09:00Z' },
+    'op-3': { status: 'clamped_conflict', applied_count: 1, guest_id: 'g2', checked_in_count: 2, confirmed_party_size: 2, first_checked_in_at: '2026-12-28T17:05:00Z' },
+    'op-4': { status: 'already_checked_in', applied_count: 0, guest_id: 'g2', checked_in_count: 2, confirmed_party_size: 2, first_checked_in_at: '2026-12-28T17:05:00Z' },
+  };
+
+  const flushed = await flushOfflineCheckinQueue(eventId, queue, optimistic, async (op) => responses[op.client_operation_id]);
+  assert.equal(flushed.syncedCount, 4);
+  assert.equal(flushed.remainingQueue.length, 0);
+  assert.equal(flushed.conflicts.length, 2);
+  assert.equal(flushed.snapshot?.guests[0].checked_in_count, 1);
+  assert.equal(flushed.snapshot?.guests[0].first_checked_in_at, '2026-12-28T17:09:00Z');
+  assert.equal(flushed.snapshot?.guests[1].checked_in_count, 2);
+});
+
+test('Offline Scanner - dual Hijri/Gregorian summary and new localization keys', () => {
+  const enDate = formatDualDateSummary('2026-12-28T17:30:00Z', 'en', true);
+  const arDate = formatDualDateSummary('2026-12-28T17:30:00Z', 'ar', true);
+  assert.ok(enDate.includes('·') && enDate.includes('2026'), `Expected dual EN date, got: ${enDate}`);
+  assert.ok(arDate.includes('·'), `Expected dual AR date, got: ${arDate}`);
+
+  const newKeys = [
+    'onlineStatus',
+    'offlineModeBanner',
+    'savedOfflinePending',
+    'syncNow',
+    'syncingQueue',
+    'refreshGuestList',
+    'lastSyncedAt',
+    'validPassBanner',
+    'alreadyCheckedInAt',
+    'partialCheckedInAt',
+    'invalidOrWrongEventBanner',
+    'allRemainingBtn',
+    'syncConflictNotice',
+    'savedOfflineNotice',
+    'manualOfflinePlaceholder',
+    'snapshotReady',
+    'snapshotUnavailableOffline',
+  ] as const;
+
+  for (const key of newKeys) {
+    const enVal = (appTranslations.en as Record<string, string>)[key];
+    const arVal = (appTranslations.ar as Record<string, string>)[key];
+    assert.ok(enVal && enVal.length > 0, `Missing EN translation for "${key}"`);
+    assert.ok(arVal && arVal.length > 0, `Missing AR translation for "${key}"`);
+  }
 });

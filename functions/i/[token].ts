@@ -81,7 +81,7 @@ export async function onRequestGet(context: PagesContext): Promise<Response> {
     const safeImage = meta.image ? escapeHtml(meta.image) : '';
     const safeUrl = escapeHtml(meta.url);
 
-    return new HTMLRewriter()
+    const rewritten = new HTMLRewriter()
       .on('title', {
         element(el) {
           el.setInnerContent(safeTitle, { html: false });
@@ -122,6 +122,14 @@ export async function onRequestGet(context: PagesContext): Promise<Response> {
         },
       })
       .transform(assetResponse);
+
+    const headers = new Headers(rewritten.headers);
+    headers.set('Cache-Control', 'public, max-age=60, s-maxage=300, stale-while-revalidate=600');
+    return new Response(rewritten.body, {
+      status: rewritten.status,
+      statusText: rewritten.statusText,
+      headers,
+    });
   } catch {
     return assetResponse;
   } finally {

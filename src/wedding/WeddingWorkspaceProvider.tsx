@@ -11,7 +11,7 @@ import {
 import { defaultWeddingEvent, mergeWeddingEvent, type WeddingEventData } from "./model.ts";
 import { stripBase64BackgroundFromConfig } from "./upload.ts";
 import { useAuth } from "../auth/AuthProvider.tsx";
-import { createDesignDraft, deleteDesignDraft, listDesignDrafts, listEventConfigs, publishArtwork, saveWeddingConfig, updateDesignDraft, uploadDraftArtwork, type DesignDraft } from "../backend/phase2.ts";
+import { createDesignDraft, deleteDesignDraft, getDesignDraftById, listDesignDrafts, listEventConfigs, publishArtwork, saveWeddingConfig, updateDesignDraft, uploadDraftArtwork, type DesignDraft } from "../backend/phase2.ts";
 import { updateEvent } from "../backend/events.ts";
 import { anonymousDesignTransferFailedEvent, anonymousDesignTransferKey, anonymousDesignTransferResultKey, anonymousDesignTransferredEvent, hasDraftTransferMarker, transferredDraftResult, withDraftTransferMarker } from "./anonymous-transfer.ts";
 import { IndexedDbWeddingWorkspaceStorage } from "./workspace-storage.ts";
@@ -55,7 +55,7 @@ type WeddingWorkspaceContextValue = {
   applyDesign: (id: string) => void;
   renameDesign: (id: string, name: string) => Promise<void>;
   deleteDesign: (id: string) => Promise<void>;
-  openDraft: (id: string) => Promise<void>;
+  openDraft: (id: string, prefetched?: DesignDraft<Record<string, unknown>>) => Promise<void>;
 };
 
 const WeddingWorkspaceContext = createContext<WeddingWorkspaceContextValue | null>(null);
@@ -199,7 +199,8 @@ export function WeddingWorkspaceProvider({
       const drafts = await listDesignDrafts<Record<string, unknown>>("wedding");
       let draft = drafts.find((item) => hasDraftTransferMarker(item.configuration, source.id));
       if (!draft) {
-        const configuration = withDraftTransferMarker(structuredClone(source.event) as WeddingEventData & Record<string, unknown>, source.id);
+        const rawConfiguration = withDraftTransferMarker(structuredClone(source.event) as WeddingEventData & Record<string, unknown>, source.id);
+        const configuration = stripBase64BackgroundFromConfig(rawConfiguration);
         draft = await createDesignDraft("wedding", source.name, configuration);
         if (source.event.visual.source === "uploaded-background" && source.event.visual.uploadedBackground.dataUrl.startsWith("data:")) {
           const artworkId = await uploadDraftArtwork(draft.id, source.event.visual.uploadedBackground.dataUrl, source.event.visual.uploadedBackground.mimeType);
@@ -255,9 +256,10 @@ export function WeddingWorkspaceProvider({
       let artworkId = draft.artwork_asset_id;
       if (!artworkId && configuration.visual.source === "uploaded-background" && configuration.visual.uploadedBackground.dataUrl.startsWith("data:")) {
         artworkId = await uploadDraftArtwork(draft.id, configuration.visual.uploadedBackground.dataUrl, configuration.visual.uploadedBackground.mimeType);
-        currentDraft = (await listDesignDrafts<Record<string, unknown>>("wedding")).find((item) => item.id === draft.id) ?? draft;
+        currentDraft = (await getDesignDraftById<Record<string, unknown>>(draft.id)) ?? draft;
       }
-      const saved = await updateDesignDraft({ ...currentDraft, artwork_asset_id: artworkId }, project.name, configuration);
+      const remoteDraftConfiguration = stripBase64BackgroundFromConfig(configuration);
+      const saved = await updateDesignDraft({ ...currentDraft, artwork_asset_id: artworkId }, project.name, remoteDraftConfiguration);
       backendDraftsRef.current.set(project.id, { ...saved, artwork_asset_id: artworkId });
       return;
     }
@@ -389,7 +391,8 @@ export function WeddingWorkspaceProvider({
     const current = workspaceRef.current!;
     let project = createWeddingProject(defaultWeddingEvent, name);
     if (auth.session) {
-      const draft = await createDesignDraft("wedding", name, structuredClone(project.event) as WeddingEventData & Record<string, unknown>);
+      const remoteConfiguration = stripBase64BackgroundFromConfig(structuredClone(project.event) as WeddingEventData & Record<string, unknown>);
+      const draft = await createDesignDraft("wedding", name, remoteConfiguration);
       backendDraftsRef.current.set(draft.id, draft);
       project = createWeddingProject(draft.configuration, draft.title, { id: draft.id, now: draft.created_at });
     }
@@ -422,7 +425,8 @@ export function WeddingWorkspaceProvider({
     const current = workspaceRef.current!;
     let project = duplicateWeddingProject(activeProject(), name);
     if (auth.session) {
-      const draft = await createDesignDraft("wedding", project.name, structuredClone(project.event) as WeddingEventData & Record<string, unknown>);
+      const remoteConfiguration = stripBase64BackgroundFromConfig(structuredClone(project.event) as WeddingEventData & Record<string, unknown>);
+      const draft = await createDesignDraft("wedding", project.name, remoteConfiguration);
       backendDraftsRef.current.set(draft.id, draft);
       project = createWeddingProject(draft.configuration, draft.title, { id: draft.id, now: draft.created_at });
     }
@@ -451,8 +455,8 @@ export function WeddingWorkspaceProvider({
     setWorkspace({ ...current, projects, activeProjectId: replacement.id, metadata });
   }, [activeProject, auth.session, enqueue, saveNow, setWorkspace]);
 
-  const openDraft = useCallback(async (id: string) => {
-    const draft = (await listDesignDrafts<Record<string, unknown>>("wedding")).find((item) => item.id === id);
+  const openDraft = useCallback(async (id: string, prefetched?: DesignDraft<Record<string, unknown>>) => {
+    const draft = prefetched ?? await getDesignDraftById<Record<string, unknown>>(id);
     if (!draft) throw new Error("Design Draft not found.");
     backendDraftsRef.current.set(id, draft);
     const current = workspaceRef.current!;
@@ -466,7 +470,7 @@ export function WeddingWorkspaceProvider({
     const current = workspaceRef.current!;
     let design = createSavedDesignFromEvent(activeProject().event, name);
     if (auth.session) {
-      const record = await createDesignDraft("wedding", name, { templateId: design.templateId, visual: design.visual, style: design.style, presentation: design.presentation });
+      const record = await createDesignDraft("wedding", name, stripBase64BackgroundFromConfig({ templateId: design.templateId, visual: design.visual, style: design.style, presentation: design.presentation } as Record<string, unknown>));
       backendDraftsRef.current.set(record.id, record);
       design = { ...design, id: record.id, createdAt: record.created_at, updatedAt: record.updated_at };
     } else await enqueue({ designs: [design] });

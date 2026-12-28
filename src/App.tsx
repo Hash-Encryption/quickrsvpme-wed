@@ -69,7 +69,7 @@ import {
 } from '@/wedding/model';
 import { defaultPartyEvent, formatPartyDate, mergePartyEvent, partyTemplates, type PartyEventData } from '@/party/model';
 import { PartyInvitationRenderer } from '@/party/PartyInvitationRenderer';
-import { createDesignDraft, createGeneralInvitation, createGuest, deleteDesignDraft, getDesignDraftPublishAccess, getGeneralInvitationRequestStatus, listDesignDrafts, listEventConfigs, listGuests, publishDesignDraft, recordInvitationOpen, resolveInvitation, rotatePersonalInvitation, savePartyConfig, submitGeneralInvitationRequest, submitPersonalRsvp, tagGuest, updateDesignDraft, updateGuest, type DesignDraft, type DesignDraftPublishAccess } from '@/backend/phase2';
+import { createDesignDraft, createGeneralInvitation, createGuest, deleteDesignDraft, getDesignDraftById, getDesignDraftPublishAccess, getEventConfig, getGeneralInvitationRequestStatus, listDesignDraftSummaries, listDesignDrafts, listGuests, publishDesignDraft, recordInvitationOpen, resolveInvitation, rotatePersonalInvitation, savePartyConfig, submitGeneralInvitationRequest, submitPersonalRsvp, tagGuest, updateDesignDraft, updateGuest, type DesignDraft, type DesignDraftPublishAccess, type DesignDraftSummary } from '@/backend/phase2';
 import { publishEventInvitation, updateEvent } from '@/backend/events';
 import { loadCommercialSource } from '@/backend/commercial';
 import { updateCurrentClientDisplayName } from '@/backend/clients';
@@ -272,8 +272,7 @@ function EngineProvider({ children }: { children: ReactNode }) {
     partyHydratedRef.current = false;
     partySaveBlockedRef.current = true;
     partySavedConfigurationRef.current = '';
-    void listEventConfigs<Partial<PartyEventData> & { blocks?: StudioBlock[]; invitationLocale?: InvitationLocale }>('party').then((configs) => {
-      const config = configs.find((item) => item.event_id === eventId);
+    void getEventConfig<Partial<PartyEventData> & { blocks?: StudioBlock[]; invitationLocale?: InvitationLocale }>('party', eventId).then((config) => {
       const event = partyEvents.find((item) => item.id === eventId)!;
       partyVersionRef.current = config?.version ?? 0;
       partyTemplateRef.current = config?.template_version_id ?? null;
@@ -1054,9 +1053,9 @@ function backendProjectSummary(event: BackendEvent): ProjectSummary & { lifecycl
 function DashboardRoute({ product }: { product?: ProductId }) {
   const auth = useAuth();
   const [, navigate] = useLocation();
-  const [drafts, setDrafts] = useState<DesignDraft<Record<string, unknown>>[]>([]);
+  const [drafts, setDrafts] = useState<DesignDraftSummary[]>([]);
   const [commercial, setCommercial] = useState<CommercialSource | null>(null);
-  const loadDrafts = () => listDesignDrafts<Record<string, unknown>>().then(setDrafts);
+  const loadDrafts = () => listDesignDraftSummaries().then(setDrafts);
   useEffect(() => { if (auth.dataLoading) return; void loadDrafts().catch(() => setDrafts([])); void loadCommercialSource().then(setCommercial).catch(() => setCommercial(null)); }, [auth.dataLoading]);
   const liveEvents = auth.events.filter((event) => !event.deleted_at);
   const unlinkedDrafts = drafts.filter(
@@ -1139,11 +1138,10 @@ function DraftRoutePage() {
   useEffect(() => {
     if (!type || !draftId) return;
     let live = true;
-    Promise.all([listDesignDrafts<Record<string, unknown>>(type), getDesignDraftPublishAccess(draftId)])
-      .then(async ([items, authority]) => {
-        const found = items.find((item) => item.id === draftId);
+    Promise.all([getDesignDraftById<Record<string, unknown>>(draftId), getDesignDraftPublishAccess(draftId)])
+      .then(async ([found, authority]) => {
         if (!found) throw new Error('Design Draft not found.');
-        if (type === 'wedding') await workspace.openDraft(draftId);
+        if (type === 'wedding') await workspace.openDraft(draftId, found);
         else if (openedRef.current !== draftId) { openedRef.current = draftId; openPartyDraft(found); }
         if (live) { setDraft(found); setAccess(authority); }
       })
@@ -1314,7 +1312,7 @@ function ProjectRoutePage({ type }: { type: ProjectType }) {
     />
   );
   else if (section === 'guests') content = <BackendGuestManager project={project} />;
-  else if (section === 'scanner') content = <BackendScanner project={project} />;
+  else if (section === 'scanner') content = <BackendScanner project={{ ...project, startsAt: backendEvent?.starts_at ?? null }} />;
   else if (section === 'send') content = <EventSend project={project} />;
   else content = <EventSettings project={project} event={backendEvent} onRefresh={auth.refresh} />;
 

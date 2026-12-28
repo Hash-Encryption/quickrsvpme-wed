@@ -1,4 +1,5 @@
 import { toBackendError } from './errors';
+import type { OfflineGuestSnapshotItem, OfflineSyncResponse } from './offline-scanner';
 import { getSupabase } from './supabase';
 import { checkinStatus, extractScanToken, scannerCameraFailure, type CheckinStatus } from './phase3-model';
 import type { BackendEvent, ClientAccount, ClientEntitlement, EntitlementStatus, EventGuest, ProductId } from './types';
@@ -82,6 +83,82 @@ export async function checkInPartyMembersByGuestId(guestId: string, eventId: str
   const { data, error } = await getSupabase().rpc('check_in_party_members_by_guest_id', { p_event_id: eventId, p_guest_id: guestId, p_arriving_count: arrivingCount });
   if (error) fail(error);
   return data as CheckinResolution;
+}
+
+const SNAPSHOT_PAGE_SIZE = 500;
+const SNAPSHOT_MAX_GUESTS = 2500;
+
+export async function fetchHostScannerSnapshot(eventId: string): Promise<OfflineGuestSnapshotItem[]> {
+  const client = getSupabase();
+  const rows: OfflineGuestSnapshotItem[] = [];
+
+  for (let offset = 0; offset < SNAPSHOT_MAX_GUESTS; offset += SNAPSHOT_PAGE_SIZE) {
+    const { data, error } = await client
+      .from('event_guests')
+      .select('id, name, phone, rsvp_status, confirmed_party_size, allowed_companions, checked_in_count, first_checked_in_at, personal_invitations(share_token, token_hash, revoked_at)')
+      .eq('event_id', eventId)
+      .order('name')
+      .range(offset, offset + SNAPSHOT_PAGE_SIZE - 1);
+
+    if (error) fail(error);
+    const page = (data ?? []) as Array<{
+      id: string;
+      name: string;
+      phone: string | null;
+      rsvp_status: EventGuest['rsvp_status'];
+      confirmed_party_size: number;
+      allowed_companions: number;
+      checked_in_count: number;
+      first_checked_in_at: string | null;
+      personal_invitations?:
+        | { share_token?: string | null; token_hash?: string | null; revoked_at?: string | null }
+        | Array<{ share_token?: string | null; token_hash?: string | null; revoked_at?: string | null }>
+        | null;
+    }>;
+
+    for (const g of page) {
+      const invList = Array.isArray(g.personal_invitations)
+        ? g.personal_invitations
+        : g.personal_invitations
+          ? [g.personal_invitations]
+          : [];
+      const activeInv = invList.find((inv) => !inv.revoked_at) ?? null;
+      rows.push({
+        id: g.id,
+        guest_name: g.name,
+        phone: g.phone,
+        rsvp_status: g.rsvp_status,
+        confirmed_party_size: g.confirmed_party_size,
+        allowed_companions: g.allowed_companions,
+        checked_in_count: g.checked_in_count,
+        first_checked_in_at: g.first_checked_in_at,
+        share_token: activeInv?.share_token ?? null,
+        token_hash: activeInv?.token_hash ?? null,
+      });
+    }
+
+    if (page.length < SNAPSHOT_PAGE_SIZE) break;
+  }
+
+  return rows;
+}
+
+export async function syncOfflinePartyCheckin(
+  eventId: string,
+  guestId: string,
+  arrivingCount: number,
+  clientOperationId: string,
+  recordedAt: string
+): Promise<OfflineSyncResponse> {
+  const { data, error } = await getSupabase().rpc('sync_offline_party_checkin', {
+    p_event_id: eventId,
+    p_guest_id: guestId,
+    p_arriving_count: arrivingCount,
+    p_client_operation_id: clientOperationId,
+    p_recorded_at: recordedAt,
+  });
+  if (error) fail(error);
+  return data as OfflineSyncResponse;
 }
 
 export async function setGuestCheckinCount(guestId: string, checkedInCount: number): Promise<CheckinResolution> {

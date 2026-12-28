@@ -13,6 +13,12 @@ export type EventConfig<T> = {
 
 export type DesignDraft<T> = { id: string; product_id: ProductId; title: string; configuration: T; template_version_id: string | null; template_snapshot: Record<string, unknown>; artwork_asset_id: string | null; version: number; created_at: string; updated_at: string };
 
+export type DesignDraftSummary = Pick<DesignDraft<unknown>, 'id' | 'product_id' | 'title' | 'version' | 'created_at' | 'updated_at'> & {
+  party_date?: string | null;
+  wedding_date?: string | null;
+  configuration?: Record<string, unknown>;
+};
+
 export type DesignDraftPublishAccess = Record<string, unknown> & {
   allowed?: boolean;
   can_publish?: boolean;
@@ -23,18 +29,44 @@ export type DesignDraftPublishAccess = Record<string, unknown> & {
 
 const fail = (error: unknown) => { throw toBackendError(error); };
 
-export async function listEventConfigs<T>(product: ProductId): Promise<EventConfig<T>[]> {
+export async function listEventConfigs<T>(product: ProductId, limit = 50): Promise<EventConfig<T>[]> {
   const table = product === 'wedding' ? 'wedding_event_configs' : 'party_event_configs';
   const fields = product === 'wedding' ? 'event_id, configuration, template_version_id, template_snapshot, artwork_asset_id, version' : 'event_id, configuration, template_version_id, template_snapshot, version';
-  const { data, error } = await getSupabase().from(table).select(fields);
+  const { data, error } = await getSupabase().from(table).select(fields).limit(limit);
   if (error) fail(error);
   return (data ?? []) as unknown as EventConfig<T>[];
 }
 
-export async function listDesignDrafts<T>(product?: ProductId): Promise<DesignDraft<T>[]> {
+export async function getEventConfig<T>(product: ProductId, eventId: string): Promise<EventConfig<T> | null> {
+  const table = product === 'wedding' ? 'wedding_event_configs' : 'party_event_configs';
+  const fields = product === 'wedding' ? 'event_id, configuration, template_version_id, template_snapshot, artwork_asset_id, version' : 'event_id, configuration, template_version_id, template_snapshot, version';
+  const { data, error } = await getSupabase().from(table).select(fields).eq('event_id', eventId).maybeSingle();
+  if (error) fail(error);
+  return (data ?? null) as unknown as EventConfig<T> | null;
+}
+
+export async function listDesignDraftSummaries(product?: ProductId, limit = 100): Promise<DesignDraftSummary[]> {
+  let request = getSupabase().from('design_drafts').select('id, product_id, title, version, created_at, updated_at, party_date:configuration->>date, wedding_date:configuration->>gregorianDate');
+  if (product) request = request.eq('product_id', product);
+  const { data, error } = await request.order('updated_at', { ascending: false }).limit(limit);
+  if (error) fail(error);
+  return (data ?? []) as DesignDraftSummary[];
+}
+
+export async function getDesignDraftById<T>(id: string): Promise<DesignDraft<T> | null> {
+  const { data, error } = await getSupabase()
+    .from('design_drafts')
+    .select('id, product_id, title, configuration, template_version_id, template_snapshot, artwork_asset_id, version, created_at, updated_at')
+    .eq('id', id)
+    .maybeSingle();
+  if (error) fail(error);
+  return (data ?? null) as DesignDraft<T> | null;
+}
+
+export async function listDesignDrafts<T>(product?: ProductId, limit = 50): Promise<DesignDraft<T>[]> {
   let request = getSupabase().from('design_drafts').select('id, product_id, title, configuration, template_version_id, template_snapshot, artwork_asset_id, version, created_at, updated_at');
   if (product) request = request.eq('product_id', product);
-  const { data, error } = await request.order('updated_at', { ascending: false });
+  const { data, error } = await request.order('updated_at', { ascending: false }).limit(limit);
   if (error) fail(error);
   return (data ?? []) as DesignDraft<T>[];
 }
@@ -162,8 +194,8 @@ export async function savePartyConfig(eventId: string, configuration: Record<str
   return data as EventConfig<Record<string, unknown>>;
 }
 
-export async function listGuests(eventId: string): Promise<EventGuest[]> {
-  const { data, error } = await getSupabase().from('event_guests').select('id, event_id, source, name, phone, allowed_companions, invitation_variant_override, rsvp_status, confirmed_party_size, companion_names, custom_message, responded_at, checked_in_count, first_checked_in_at, last_checkin_activity_at, personal_invitations(id, share_token, open_count, first_opened_at, last_opened_at, revoked_at), event_guest_tag_assignments(event_guest_tags(name))').eq('event_id', eventId).order('created_at');
+export async function listGuests(eventId: string, limit = 500): Promise<EventGuest[]> {
+  const { data, error } = await getSupabase().from('event_guests').select('id, event_id, source, name, phone, allowed_companions, invitation_variant_override, rsvp_status, confirmed_party_size, companion_names, custom_message, responded_at, checked_in_count, first_checked_in_at, last_checkin_activity_at, personal_invitations(id, share_token, open_count, first_opened_at, last_opened_at, revoked_at), event_guest_tag_assignments(event_guest_tags(name))').eq('event_id', eventId).order('created_at').limit(limit);
   if (error) fail(error);
   return (data ?? []) as unknown as EventGuest[];
 }

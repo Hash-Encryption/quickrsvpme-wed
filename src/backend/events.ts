@@ -12,14 +12,14 @@ export function isInvitationPublished(event?: { invitation_published_at?: string
 
 export async function listEvents(signal?: AbortSignal): Promise<BackendEvent[]> {
   try {
-    const request = getSupabase().from('events').select(eventFieldsWithPublication).is('deleted_at', null).order('created_at', { ascending: false });
+    const request = getSupabase().from('events').select(eventFieldsWithPublication).is('deleted_at', null).order('created_at', { ascending: false }).limit(100);
     const { data, error } = await (signal ? request.abortSignal(signal) : request);
     if (!error && data) return data as BackendEvent[];
     if (error && !error.message?.includes('invitation_published_at')) throw error;
   } catch {
     // Fall back to base fields if publication column is not yet migrated in database
   }
-  const request = getSupabase().from('events').select(baseEventFields).is('deleted_at', null).order('created_at', { ascending: false });
+  const request = getSupabase().from('events').select(baseEventFields).is('deleted_at', null).order('created_at', { ascending: false }).limit(100);
   const { data, error } = await (signal ? request.abortSignal(signal) : request);
   if (error) throw toBackendError(error);
   return (data ?? []) as BackendEvent[];

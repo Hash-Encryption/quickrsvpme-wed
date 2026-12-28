@@ -4,13 +4,13 @@ import { Link } from 'wouter';
 import { CustomerBottomNav, EmptyState, ErrorState, LoadingState, MobileHeader, PageShell, StatusPill } from '@/components/customer-ui';
 import { AppLanguageControl, useAppLocale } from '@/i18n/app-locale';
 import { useAuth } from '@/auth/AuthProvider';
-import { deleteDesignDraft, listDesignDrafts, type DesignDraft } from '@/backend/phase2';
+import { deleteDesignDraft, listDesignDraftSummaries, type DesignDraftSummary } from '@/backend/phase2';
 import { buildProjectRoute } from './projects';
 
-export function WeddingPlannerPage({ initialDrafts }: { initialDrafts?: DesignDraft<Record<string, unknown>>[] } = {}) {
+export function WeddingPlannerPage({ initialDrafts }: { initialDrafts?: DesignDraftSummary[] } = {}) {
   const { t, locale } = useAppLocale();
   const auth = useAuth();
-  const [drafts, setDrafts] = useState<DesignDraft<Record<string, unknown>>[]>(initialDrafts ?? []);
+  const [drafts, setDrafts] = useState<DesignDraftSummary[]>(initialDrafts ?? []);
   const [loading, setLoading] = useState(initialDrafts === undefined);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [error, setError] = useState('');
@@ -43,7 +43,7 @@ export function WeddingPlannerPage({ initialDrafts }: { initialDrafts?: DesignDr
     setLoading(true);
     setError('');
     try {
-      const result = await listDesignDrafts<Record<string, unknown>>('wedding');
+      const result = await listDesignDraftSummaries('wedding');
       setDrafts(result);
     } catch (caught) {
       setError(t('operationFailed'));
@@ -226,8 +226,7 @@ export function WeddingPlannerPage({ initialDrafts }: { initialDrafts?: DesignDr
 
             <div className="grid gap-4 sm:grid-cols-2">
               {unlinkedDrafts.map((draft) => {
-                const draftConfig = draft.configuration as Record<string, unknown> | undefined;
-                const draftDate = typeof draftConfig?.gregorianDate === 'string' ? draftConfig.gregorianDate : undefined;
+                const draftDate = draft.wedding_date || (typeof draft.configuration?.gregorianDate === 'string' && draft.configuration.gregorianDate ? draft.configuration.gregorianDate : undefined);
 
                 return (
                   <article

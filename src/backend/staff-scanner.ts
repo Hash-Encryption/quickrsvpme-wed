@@ -1,4 +1,5 @@
 import { toBackendError } from './errors.ts';
+import type { OfflineSyncResponse } from './offline-scanner.ts';
 import { getSupabase } from './supabase.ts';
 import { extractScanToken, type CheckinStatus } from './phase3-model.ts';
 import type { EventGuest, ProductId } from './types.ts';
@@ -50,6 +51,8 @@ export interface StaffGuestRecord {
   confirmed_party_size: number;
   checked_in_count: number;
   first_checked_in_at: string | null;
+  share_token?: string | null;
+  token_hash?: string | null;
 }
 
 export interface VerifyStaffPinResult {
@@ -60,6 +63,7 @@ export interface VerifyStaffPinResult {
   event_id?: string;
   event_title?: string;
   product_id?: ProductId;
+  starts_at?: string | null;
   label?: string;
 }
 
@@ -117,7 +121,8 @@ export async function listEventStaffTokens(eventId: string): Promise<EventStaffT
     .from('event_staff_tokens')
     .select('id, event_id, label, created_at, revoked_at, expires_at')
     .eq('event_id', eventId)
-    .order('created_at', { ascending: false });
+    .order('created_at', { ascending: false })
+    .limit(50);
 
   if (error) fail(error);
   return (data ?? []) as EventStaffToken[];
@@ -328,6 +333,41 @@ export async function listStaffGuests(
     const err = toBackendError(caught);
     if (err.code === 'unauthorized') {
       return { status: 'not_authorized', guests: [] };
+    }
+    throw err;
+  }
+}
+
+export async function staffSyncOfflinePartyCheckin(
+  staffToken: string,
+  pin: string,
+  guestId: string,
+  arrivingCount: number,
+  clientOperationId: string,
+  recordedAt: string
+): Promise<OfflineSyncResponse> {
+  try {
+    const { data, error } = await getSupabase().rpc('staff_sync_offline_party_checkin', {
+      p_staff_token: staffToken.trim(),
+      p_pin: pin.trim(),
+      p_guest_id: guestId,
+      p_arriving_count: arrivingCount,
+      p_client_operation_id: clientOperationId,
+      p_recorded_at: recordedAt,
+    });
+
+    if (error) {
+      if (error.code === '42501' || error.message?.includes('42501') || error.message?.includes('not_authorized')) {
+        return { status: 'not_authorized' };
+      }
+      fail(error);
+    }
+
+    return data as OfflineSyncResponse;
+  } catch (caught) {
+    const err = toBackendError(caught);
+    if (err.code === 'unauthorized') {
+      return { status: 'not_authorized' };
     }
     throw err;
   }

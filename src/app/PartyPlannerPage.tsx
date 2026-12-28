@@ -4,16 +4,16 @@ import { Link } from 'wouter';
 import { CustomerBottomNav, EmptyState, ErrorState, LoadingState, MobileHeader, PageShell, StatusPill } from '@/components/customer-ui';
 import { AppLanguageControl, useAppLocale } from '@/i18n/app-locale';
 import { useAuth } from '@/auth/AuthProvider';
-import { deleteDesignDraft, listDesignDrafts, type DesignDraft } from '@/backend/phase2';
+import { deleteDesignDraft, listDesignDraftSummaries, type DesignDraftSummary } from '@/backend/phase2';
 import { loadCommercialSource } from '@/backend/commercial';
 import { commercialSummary, type CommercialSource, type CommercialSummary } from './commercial';
 import { buildProjectRoute } from './projects';
 
-export function PartyPlannerPage({ initialDrafts, initialCommercial }: { initialDrafts?: DesignDraft<Record<string, unknown>>[]; initialCommercial?: CommercialSource | null } = {}) {
+export function PartyPlannerPage({ initialDrafts, initialCommercial }: { initialDrafts?: DesignDraftSummary[]; initialCommercial?: CommercialSource | null } = {}) {
   const { t, locale, dir } = useAppLocale();
   const auth = useAuth();
 
-  const [drafts, setDrafts] = useState<DesignDraft<Record<string, unknown>>[]>(initialDrafts ?? []);
+  const [drafts, setDrafts] = useState<DesignDraftSummary[]>(initialDrafts ?? []);
   const [commercial, setCommercial] = useState<CommercialSource | null>(initialCommercial ?? null);
   const [loading, setLoading] = useState(initialDrafts === undefined);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -49,7 +49,7 @@ export function PartyPlannerPage({ initialDrafts, initialCommercial }: { initial
     setError('');
     try {
       const [draftsResult, commercialSource] = await Promise.all([
-        listDesignDrafts<Record<string, unknown>>('party'),
+        listDesignDraftSummaries('party'),
         loadCommercialSource().catch(() => null),
       ]);
       setDrafts(draftsResult);
@@ -277,8 +277,7 @@ export function PartyPlannerPage({ initialDrafts, initialCommercial }: { initial
 
             <div className="grid gap-4 sm:grid-cols-2">
               {unlinkedDrafts.map((draft) => {
-                const draftConfig = draft.configuration as Record<string, unknown> | undefined;
-                const draftDate = typeof draftConfig?.date === 'string' && draftConfig.date ? draftConfig.date : undefined;
+                const draftDate = draft.party_date || (typeof draft.configuration?.date === 'string' && draft.configuration.date ? draft.configuration.date : undefined);
 
                 return (
                   <article

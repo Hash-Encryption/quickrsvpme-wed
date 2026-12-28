@@ -4,7 +4,7 @@ import { useLocation, useParams } from 'wouter';
 import { Button, LoadingState, MobileHeader, PageShell } from '@/components/customer-ui';
 import { AppLanguageControl, useAppLocale } from '@/i18n/app-locale';
 import { partyTemplates, type PartyTemplateId } from '@/party/model';
-import { listDesignDrafts, updateDesignDraft, type DesignDraft } from '@/backend/phase2';
+import { getDesignDraftById, updateDesignDraft, type DesignDraft } from '@/backend/phase2';
 
 export function PartyTemplateSelectionPage() {
   const { t, locale } = useAppLocale();
@@ -27,10 +27,9 @@ export function PartyTemplateSelectionPage() {
     }
 
     let live = true;
-    listDesignDrafts<Record<string, unknown>>('party')
-      .then((drafts) => {
+    getDesignDraftById<Record<string, unknown>>(draftId)
+      .then((found) => {
         if (!live) return;
-        const found = drafts.find((d) => d.id === draftId);
         if (found) {
           setDraft(found);
           const config = found.configuration as Record<string, unknown> | undefined;
